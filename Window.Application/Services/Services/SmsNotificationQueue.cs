@@ -157,6 +157,24 @@ public sealed class SmsNotificationQueue(
             if (hooks?.BeforeSend is not null)
                 await hooks.BeforeSend(candidateId, cancellationToken);
 
+            // Narrow the race window: re-read ownership and lease right before the external call.
+            // A concurrent takeover after this check and before the provider request is still possible.
+            var sendNow = timeProvider.GetUtcNow();
+            var stillOwned = await db.SmsNotificationOutbox
+                .AsNoTracking()
+                .AnyAsync(r => r.Id == row.Id
+                    && !r.IsDelete
+                    && r.Status == SmsNotificationStatus.Sending
+                    && r.ClaimToken == claimToken
+                    && r.LeaseUntilUtc != null
+                    && r.LeaseUntilUtc > sendNow, cancellationToken);
+
+            if (!stillOwned)
+            {
+                logger.LogWarning("SMS outbox {EventId} lost its claim immediately before send (worker {Worker})", row.Id, workerId);
+                continue;
+            }
+
             string? messageId = null;
             string? providerStatus = null;
             var failed = false;

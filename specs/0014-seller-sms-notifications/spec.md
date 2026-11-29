@@ -157,7 +157,14 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   retried (at-least-once).
 - Tests pass: caller unsaved-change isolation, claim-time eligibility change, deleted row, lease lost
   before send, late result while the provider call is held (new claim/state/result/retry time preserved),
-  and a long send blocking a second worker. The suite exits 0.
+  a long send blocking a second worker, and a claim changed in `BeforeSend` that suppresses the provider
+  call entirely. The suite exits 0.
+- The dispatcher re-reads `IsDelete`, `Status = Sending`, `ClaimToken` and a live lease immediately
+  before the provider call. This narrows the race window; it cannot remove the gap between the check and
+  the external request, so at-least-once remains the documented delivery contract.
+- Not implemented in this change: the registration and review event hooks, the review-cycle column,
+  admin recipient resolution and their tests. Subscription reminders, the runner/scheduler and template
+  activation remain later stages.
 - Not implemented yet: registration/review event hooks, subscription reminder eligibility and the
   standalone runner/scheduler. Template names remain empty and disabled by default; no real SMS was
   sent.

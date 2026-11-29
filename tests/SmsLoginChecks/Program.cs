@@ -599,6 +599,33 @@ try
         Check(sender.Count(longMobile) == 1, "The long send produced one provider call");
         sender.Started = null;
         sender.Hold = null;
+
+        // A claim changed by BeforeSend must block the provider call entirely.
+        const string preSendMobile = "09100000513";
+        await SeedAsync("review:pre-send-takeover", preSendMobile);
+        var preSendClaim = Guid.NewGuid();
+        var preSendHooks = new SmsDispatchHooks
+        {
+            BeforeSend = async (id, ct) =>
+            {
+                await using var hookDb = new WindowDbContext(options);
+                var key = await hookDb.SmsNotificationOutbox.AsNoTracking()
+                    .Where(row => row.Id == id).Select(row => row.EventKey).SingleAsync(ct);
+                Check(key == "review:pre-send-takeover", "The pre-send hook targets its own row");
+                await hookDb.SmsNotificationOutbox.Where(row => row.Id == id)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(row => row.ClaimToken, preSendClaim)
+                        .SetProperty(row => row.LeaseUntilUtc, clock.GetUtcNow().AddMinutes(5)), ct);
+            }
+        };
+        await using (var queueDb = new WindowDbContext(options))
+        {
+            var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            Check(await queue.DispatchAsync("worker-pre-send", 1, preSendHooks) == 0,
+                "A claim lost immediately before send is not dispatched");
+        }
+        Check(sender.Count(preSendMobile) == 0, "No provider call happens after the pre-send ownership check fails");
         Console.WriteLine("PASS: SMS outbox enqueue, rollback, dedupe, disabled, retry, lease and concurrency checks.");
     }
 
