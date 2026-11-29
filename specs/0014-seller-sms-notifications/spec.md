@@ -144,8 +144,9 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   rows delivered before, re-checks settings, retries with bounded backoff, records a per-row result and
   clears claims. Each row is saved independently. Delivery exactly-once is not claimed.
 - Tests in `tests/SmsLoginChecks` pass: unsaved enqueue rollback, normalized-mobile dedupe, disabled
-  rows not sent after enabling, one-delivery, provider retry with backoff, and expired-lease recovery.
-  The suite exits 0; the Edge registration UI checks at 360/768/1440 also pass.
+  rows not sent after enabling, one-delivery, provider retry with backoff, expired-lease recovery,
+  two independent workers racing on the same row (exactly one delivery) and the attempt-limit
+  transition to `Failed`. The suite exits 0; the Edge registration UI checks at 360/768/1440 also pass.
 - Not implemented yet: registration/review event hooks, subscription reminder eligibility and the
   standalone runner/scheduler. Template names remain empty and disabled by default; no real SMS was
   sent.

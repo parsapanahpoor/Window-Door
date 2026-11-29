@@ -402,7 +402,42 @@ try
             Check(await queue.DispatchAsync("worker-f") == 1, "An expired lease is recovered");
         }
         Check(sender.Count("09100000504") == 1, "The recovered lease sends once");
-        Console.WriteLine("PASS: SMS outbox enqueue, rollback, dedupe, disabled, retry and lease checks.");
+
+        await using (var seedDb = new WindowDbContext(options))
+        {
+            var queue = new SmsNotificationQueue(seedDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance);
+            await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, "review:concurrent", "09100000505", "123456");
+            await seedDb.SaveChangesAsync();
+        }
+        await using (var firstDb = new WindowDbContext(options))
+        await using (var secondDb = new WindowDbContext(options))
+        {
+            var firstQueue = new SmsNotificationQueue(firstDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance);
+            var secondQueue = new SmsNotificationQueue(secondDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance);
+            var results = await Task.WhenAll(firstQueue.DispatchAsync("worker-concurrent-a"), secondQueue.DispatchAsync("worker-concurrent-b"));
+            Check(results.Sum() == 1, "Only one concurrent worker delivers a row");
+        }
+        Check(sender.Count("09100000505") == 1, "The concurrent pair produces one provider call");
+
+        const string exhaustedMobile = "09100000506";
+        sender.RejectedMobile = exhaustedMobile;
+        await using (var queueDb = new WindowDbContext(options))
+        {
+            var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance);
+            await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, "review:exhausted", exhaustedMobile, "123456");
+            await queueDb.SaveChangesAsync();
+            await queueDb.SmsNotificationOutbox.Where(row => row.EventKey == "review:exhausted")
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Attempts, 4));
+            Check(await queue.DispatchAsync("worker-g") == 0, "The final attempt is not reported as a success");
+            var row = await queueDb.SmsNotificationOutbox.AsNoTracking().SingleAsync(r => r.EventKey == "review:exhausted");
+            Check(row.Status == SmsNotificationStatus.Failed && row.Attempts == 5, "A row stops after the attempt limit");
+        }
+        sender.RejectedMobile = null;
+        Console.WriteLine("PASS: SMS outbox enqueue, rollback, dedupe, disabled, retry, lease and concurrency checks.");
     }
 
     await HttpChecks.RunAsync(options, sender, clock);
