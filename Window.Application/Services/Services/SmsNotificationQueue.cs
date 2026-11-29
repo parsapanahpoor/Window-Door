@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Window.Application.Services.Interfaces;
 using Window.Data.Context;
@@ -8,12 +9,20 @@ using Window.Domain.Entities.Notification;
 
 namespace Window.Application.Services.Services;
 
+public sealed class SmsDispatchHooks
+{
+    public Func<ulong, CancellationToken, Task>? BeforeClaim { get; init; }
+    public Func<ulong, CancellationToken, Task>? AfterClaim { get; init; }
+    public Func<ulong, CancellationToken, Task>? BeforeSend { get; init; }
+}
+
 public sealed class SmsNotificationQueue(
     WindowDbContext context,
     ISMSService sms,
     IConfiguration configuration,
     TimeProvider timeProvider,
-    ILogger<SmsNotificationQueue> logger) : ISmsNotificationQueue
+    ILogger<SmsNotificationQueue> logger,
+    IServiceScopeFactory scopeFactory) : ISmsNotificationQueue
 {
     private const int MaxAttempts = 5;
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(2);
@@ -35,7 +44,6 @@ public sealed class SmsNotificationQueue(
             .AsNoTracking()
             .AnyAsync(row => row.EventKey == eventKey && row.RecipientMobile == mobile && !row.IsDelete, cancellationToken);
 
-        // The caller may enqueue several recipients in one unit of work before saving.
         var pendingDuplicate = context.SmsNotificationOutbox.Local
             .Any(row => !row.IsDelete && row.EventKey == eventKey && row.RecipientMobile == mobile);
 
@@ -65,30 +73,49 @@ public sealed class SmsNotificationQueue(
             : SmsNotificationEnqueueResult.Disabled;
     }
 
-    public async Task<int> DispatchAsync(string workerId, int batchSize = 20, CancellationToken cancellationToken = default)
+    public Task<int> DispatchAsync(string workerId, int batchSize = 20, CancellationToken cancellationToken = default)
+        => DispatchAsync(workerId, batchSize, null, cancellationToken);
+
+    /// <summary>
+    /// Uses a dedicated DbContext from a new scope. Each row is claimed immediately before its
+    /// own send; every result write is conditional on the current ClaimToken and Sending state.
+    /// </summary>
+    public async Task<int> DispatchAsync(string workerId, int batchSize, SmsDispatchHooks? hooks, CancellationToken cancellationToken = default)
     {
         if (batchSize <= 0) return 0;
 
-        var now = timeProvider.GetUtcNow();
-        var candidateIds = await context.SmsNotificationOutbox
-            .AsNoTracking()
-            .Where(row => !row.IsDelete
-                && row.NextAttemptAtUtc <= now
-                && ((row.Status == SmsNotificationStatus.Pending
-                        && (row.LeaseUntilUtc == null || row.LeaseUntilUtc < now))
-                    || (row.Status == SmsNotificationStatus.Sending
-                        && row.LeaseUntilUtc != null && row.LeaseUntilUtc < now)))
-            .OrderBy(row => row.Id)
-            .Select(row => row.Id)
-            .Take(batchSize)
-            .ToListAsync(cancellationToken);
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WindowDbContext>();
 
-        var claimToken = Guid.NewGuid();
-        var claimedIds = new List<ulong>();
-        foreach (var id in candidateIds)
+        var sent = 0;
+        for (var processed = 0; processed < batchSize; processed++)
         {
-            var claimed = await context.SmsNotificationOutbox
-                .Where(row => row.Id == id
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var candidateNow = timeProvider.GetUtcNow();
+            var candidateId = await db.SmsNotificationOutbox
+                .AsNoTracking()
+                .Where(row => !row.IsDelete
+                    && row.NextAttemptAtUtc <= candidateNow
+                    && ((row.Status == SmsNotificationStatus.Pending
+                            && (row.LeaseUntilUtc == null || row.LeaseUntilUtc < candidateNow))
+                        || (row.Status == SmsNotificationStatus.Sending
+                            && row.LeaseUntilUtc != null && row.LeaseUntilUtc < candidateNow)))
+                .OrderBy(row => row.Id)
+                .Select(row => row.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (candidateId == 0) break;
+
+            if (hooks?.BeforeClaim is not null)
+                await hooks.BeforeClaim(candidateId, cancellationToken);
+
+            var claimToken = Guid.NewGuid();
+            var now = timeProvider.GetUtcNow();
+            var claimed = await db.SmsNotificationOutbox
+                .Where(row => row.Id == candidateId
+                    && !row.IsDelete
+                    && row.NextAttemptAtUtc <= now
                     && ((row.Status == SmsNotificationStatus.Pending
                             && (row.LeaseUntilUtc == null || row.LeaseUntilUtc < now))
                         || (row.Status == SmsNotificationStatus.Sending
@@ -98,85 +125,102 @@ public sealed class SmsNotificationQueue(
                     .SetProperty(row => row.LeaseUntilUtc, now + LeaseDuration)
                     .SetProperty(row => row.Status, SmsNotificationStatus.Sending), cancellationToken);
 
-            if (claimed == 1) claimedIds.Add(id);
-        }
+            if (claimed != 1)
+                continue;
 
-        if (claimedIds.Count == 0) return 0;
+            if (hooks?.AfterClaim is not null)
+                await hooks.AfterClaim(candidateId, cancellationToken);
 
-        // Claims changed rows outside the tracker; drop stale tracked copies before processing.
-        context.ChangeTracker.Clear();
+            var row = await db.SmsNotificationOutbox
+                .AsNoTracking()
+                .SingleOrDefaultAsync(r => r.Id == candidateId && r.ClaimToken == claimToken, cancellationToken);
 
-        var rows = await context.SmsNotificationOutbox
-            .Where(row => row.ClaimToken == claimToken)
-            .ToListAsync(cancellationToken);
-
-        var sent = 0;
-        foreach (var row in rows)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
+            // Never send or write for a lease that was lost while waiting.
+            if (row is null || row.LeaseUntilUtc is null || row.LeaseUntilUtc <= timeProvider.GetUtcNow())
+            {
+                logger.LogWarning("SMS outbox {EventId} lost its lease before send (worker {Worker})", candidateId, workerId);
+                continue;
+            }
 
             var (enabled, template) = ReadSettings(row.Kind);
             if (!enabled || template.Length == 0)
             {
-                row.Status = SmsNotificationStatus.Disabled;
-                ClearClaim(row);
-                await context.SaveChangesAsync(cancellationToken);
+                await db.SmsNotificationOutbox
+                    .Where(r => r.Id == row.Id && r.ClaimToken == claimToken && r.Status == SmsNotificationStatus.Sending)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(r => r.Status, SmsNotificationStatus.Disabled)
+                        .SetProperty(r => r.ClaimToken, (Guid?)null)
+                        .SetProperty(r => r.LeaseUntilUtc, (DateTimeOffset?)null), cancellationToken);
                 continue;
             }
 
+            if (hooks?.BeforeSend is not null)
+                await hooks.BeforeSend(candidateId, cancellationToken);
+
+            string? messageId = null;
+            string? providerStatus = null;
+            var failed = false;
             try
             {
                 var result = await sms.SendLookupSMS(row.RecipientMobile, row.Token1 ?? string.Empty, row.Token2, row.Token3, template);
                 if (result is null)
                 {
-                    RecordFailure(row);
+                    failed = true;
                 }
                 else
                 {
-                    row.Status = SmsNotificationStatus.Sent;
-                    row.ProviderMessageId = result.Messageid.ToString();
-                    row.ProviderStatus = result.Status.ToString();
-                    row.SentAtUtc = timeProvider.GetUtcNow();
-                    row.LastError = null;
-                    ClearClaim(row);
-                    sent++;
+                    messageId = result.Messageid.ToString();
+                    providerStatus = result.Status.ToString();
                 }
             }
             catch (Exception ex)
             {
-                RecordFailure(row, ex.GetType().Name);
+                failed = true;
+                logger.LogWarning("SMS outbox {EventId} provider call failed with {ErrorType} (worker {Worker})", row.Id, ex.GetType().Name, workerId);
             }
 
-            // Persist each recipient independently so one failure cannot hide another success.
-            await context.SaveChangesAsync(cancellationToken);
-            logger.LogInformation("SMS outbox {EventId} kind {Kind} finished with {Status} after {Attempts} attempts (worker {Worker})",
-                row.Id, row.Kind, row.Status, row.Attempts, workerId);
+            int updated;
+            if (failed)
+            {
+                var nextAttempts = row.Attempts + 1;
+                var exhausted = nextAttempts >= MaxAttempts;
+                var nextAttemptAt = exhausted
+                    ? row.NextAttemptAtUtc
+                    : timeProvider.GetUtcNow().AddMinutes(Math.Min(60, Math.Pow(2, nextAttempts)));
+                var error = exhausted
+                    ? "provider failed or rejected the message after the attempt limit"
+                    : "provider failed or rejected the message";
+
+                updated = await db.SmsNotificationOutbox
+                    .Where(r => r.Id == row.Id && r.ClaimToken == claimToken && r.Status == SmsNotificationStatus.Sending)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(r => r.Attempts, nextAttempts)
+                        .SetProperty(r => r.Status, exhausted ? SmsNotificationStatus.Failed : SmsNotificationStatus.Pending)
+                        .SetProperty(r => r.NextAttemptAtUtc, nextAttemptAt)
+                        .SetProperty(r => r.LastError, error)
+                        .SetProperty(r => r.ClaimToken, (Guid?)null)
+                        .SetProperty(r => r.LeaseUntilUtc, (DateTimeOffset?)null), cancellationToken);
+            }
+            else
+            {
+                updated = await db.SmsNotificationOutbox
+                    .Where(r => r.Id == row.Id && r.ClaimToken == claimToken && r.Status == SmsNotificationStatus.Sending)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(r => r.Status, SmsNotificationStatus.Sent)
+                        .SetProperty(r => r.ProviderMessageId, messageId)
+                        .SetProperty(r => r.ProviderStatus, providerStatus)
+                        .SetProperty(r => r.SentAtUtc, timeProvider.GetUtcNow())
+                        .SetProperty(r => r.LastError, (string?)null)
+                        .SetProperty(r => r.ClaimToken, (Guid?)null)
+                        .SetProperty(r => r.LeaseUntilUtc, (DateTimeOffset?)null), cancellationToken);
+            }
+
+            if (updated == 1 && !failed) sent++;
+            if (updated == 0)
+                logger.LogWarning("SMS outbox {EventId} result discarded because the claim was lost (worker {Worker})", row.Id, workerId);
         }
 
         return sent;
-    }
-
-    private void RecordFailure(SmsNotificationOutbox row, string? reason = null)
-    {
-        row.Attempts++;
-        row.LastError = reason ?? "provider rejected the message";
-        ClearClaim(row);
-
-        if (row.Attempts >= MaxAttempts)
-        {
-            row.Status = SmsNotificationStatus.Failed;
-            return;
-        }
-
-        row.Status = SmsNotificationStatus.Pending;
-        var delayMinutes = Math.Min(60, Math.Pow(2, row.Attempts));
-        row.NextAttemptAtUtc = timeProvider.GetUtcNow().AddMinutes(delayMinutes);
-    }
-
-    private static void ClearClaim(SmsNotificationOutbox row)
-    {
-        row.ClaimToken = null;
-        row.LeaseUntilUtc = null;
     }
 
     private (bool Enabled, string Template) ReadSettings(SmsNotificationKind kind)

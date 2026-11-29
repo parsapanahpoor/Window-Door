@@ -16,6 +16,7 @@ using Window.Domain.Entities.Account;
 using Window.Domain.Entities.Notification;
 using Window.Domain.ViewModels.User.Authentication;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using Window.Application.Services.Services;
 
 var server = args.FirstOrDefault() ?? @"localhost\MSSQLSERVER2022";
@@ -322,11 +323,15 @@ try
             ["SmsNotifications:SellerReviewRequestedAdmin:Enabled"] = "true",
             ["SmsNotifications:SellerReviewRequestedAdmin:Template"] = "Register"
         }).Build();
+        using var smsServices = new ServiceCollection()
+            .AddDbContext<WindowDbContext>(builder => builder.UseSqlServer(connection))
+            .BuildServiceProvider();
+        var scopeFactory = smsServices.GetRequiredService<IServiceScopeFactory>();
 
         await using (var queueDb = new WindowDbContext(options))
         {
             var queue = new SmsNotificationQueue(queueDb, sender, disabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             Check(await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, "review:rollback", "09100000500", "123456")
                 == SmsNotificationEnqueueResult.Disabled, "A disabled feature writes a final unsent row");
         }
@@ -336,7 +341,7 @@ try
         await using (var queueDb = new WindowDbContext(options))
         {
             var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             Check(await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, "review:1", "۰۹۱۰۰۰۰۰۵۰۱", "123456")
                 == SmsNotificationEnqueueResult.Queued, "An enabled feature queues a row");
             Check(await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, "review:1", "09100000501", "123456")
@@ -350,19 +355,19 @@ try
         await using (var queueDb = new WindowDbContext(options))
         {
             var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             Check(await queue.DispatchAsync("worker-b") == 0, "An accepted row is not delivered again");
         }
 
         await using (var queueDb = new WindowDbContext(options))
         {
             var queue = new SmsNotificationQueue(queueDb, sender, disabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, "review:disabled", "09100000502", "123456");
             await queueDb.SaveChangesAsync();
 
             var enabledQueue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             Check(await enabledQueue.DispatchAsync("worker-c") == 0, "A disabled row is never sent after enabling the feature");
             Check(sender.Count("09100000502") == 0, "The disabled row produced no provider call");
         }
@@ -372,7 +377,7 @@ try
         await using (var queueDb = new WindowDbContext(options))
         {
             var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, "review:retry", retryMobile, "123456");
             await queueDb.SaveChangesAsync();
             Check(await queue.DispatchAsync("worker-d") == 0, "A provider failure leaves the row pending");
@@ -384,7 +389,7 @@ try
         await using (var queueDb = new WindowDbContext(options))
         {
             var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             Check(await queue.DispatchAsync("worker-e") == 1, "The retry succeeds after the backoff window");
         }
         Check(sender.Count(retryMobile) == 2, "The retry produced the second provider call");
@@ -392,7 +397,7 @@ try
         await using (var queueDb = new WindowDbContext(options))
         {
             var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, "review:lease", "09100000504", "123456");
             await queueDb.SaveChangesAsync();
             await queueDb.SmsNotificationOutbox.Where(r => r.EventKey == "review:lease")
@@ -406,7 +411,7 @@ try
         await using (var seedDb = new WindowDbContext(options))
         {
             var queue = new SmsNotificationQueue(seedDb, sender, enabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, "review:concurrent", "09100000505", "123456");
             await seedDb.SaveChangesAsync();
         }
@@ -414,9 +419,9 @@ try
         await using (var secondDb = new WindowDbContext(options))
         {
             var firstQueue = new SmsNotificationQueue(firstDb, sender, enabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             var secondQueue = new SmsNotificationQueue(secondDb, sender, enabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             var results = await Task.WhenAll(firstQueue.DispatchAsync("worker-concurrent-a"), secondQueue.DispatchAsync("worker-concurrent-b"));
             Check(results.Sum() == 1, "Only one concurrent worker delivers a row");
         }
@@ -427,7 +432,7 @@ try
         await using (var queueDb = new WindowDbContext(options))
         {
             var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
-                NullLogger<SmsNotificationQueue>.Instance);
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
             await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, "review:exhausted", exhaustedMobile, "123456");
             await queueDb.SaveChangesAsync();
             await queueDb.SmsNotificationOutbox.Where(row => row.EventKey == "review:exhausted")
@@ -437,6 +442,105 @@ try
             Check(row.Status == SmsNotificationStatus.Failed && row.Attempts == 5, "A row stops after the attempt limit");
         }
         sender.RejectedMobile = null;
+        // Hook-driven races: caller unit of work, claim-time changes and late results.
+        const string unsavedMobile = "09100000507";
+        await using (var callerDb = new WindowDbContext(options))
+        {
+            var queue = new SmsNotificationQueue(callerDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, "review:unsaved", unsavedMobile, "123456");
+            Check(await queue.DispatchAsync("worker-unsaved") == 0, "An unsaved caller row is invisible to the dispatcher");
+            await callerDb.SaveChangesAsync();
+        }
+        await using (var checkDb = new WindowDbContext(options))
+            Check(await checkDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey == "review:unsaved"),
+                "The caller's unsaved row survives dispatch and saves afterwards");
+
+        async Task SeedAsync(string eventKey, string mobile)
+        {
+            await using var seedDb = new WindowDbContext(options);
+            var queue = new SmsNotificationQueue(seedDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            await queue.EnqueueAsync(SmsNotificationKind.SellerReviewRequestedAdmin, eventKey, mobile, "123456");
+            await seedDb.SaveChangesAsync();
+        }
+
+        const string nextAttemptMobile = "09100000508";
+        await SeedAsync("review:next-attempt", nextAttemptMobile);
+        var nextAttemptHooks = new SmsDispatchHooks
+        {
+            BeforeClaim = async (id, ct) =>
+            {
+                await using var hookDb = new WindowDbContext(options);
+                await hookDb.SmsNotificationOutbox.Where(row => row.Id == id)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.NextAttemptAtUtc, clock.GetUtcNow().AddHours(1)), ct);
+            }
+        };
+        await using (var queueDb = new WindowDbContext(options))
+        {
+            var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            Check(await queue.DispatchAsync("worker-next", 1, nextAttemptHooks) == 0,
+                "A row that becomes ineligible before claim is not claimed");
+        }
+        Check(sender.Count(nextAttemptMobile) == 0, "The claim-time change caused no send");
+
+        const string deletedMobile = "09100000509";
+        await SeedAsync("review:deleted", deletedMobile);
+        var deleteHooks = new SmsDispatchHooks
+        {
+            BeforeClaim = async (id, ct) =>
+            {
+                await using var hookDb = new WindowDbContext(options);
+                await hookDb.SmsNotificationOutbox.Where(row => row.Id == id)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.IsDelete, true), ct);
+            }
+        };
+        await using (var queueDb = new WindowDbContext(options))
+        {
+            var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            Check(await queue.DispatchAsync("worker-deleted", 1, deleteHooks) == 0, "A deleted row is not claimed");
+        }
+        Check(sender.Count(deletedMobile) == 0, "The deleted row caused no send");
+
+        const string leaseMobile = "09100000510";
+        await SeedAsync("review:lease-lost", leaseMobile);
+        var leaseHooks = new SmsDispatchHooks
+        {
+            AfterClaim = (_, _) => { ((TestClock)clock).Advance(TimeSpan.FromMinutes(5)); return Task.CompletedTask; }
+        };
+        await using (var queueDb = new WindowDbContext(options))
+        {
+            var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            Check(await queue.DispatchAsync("worker-lease-lost", 1, leaseHooks) == 0, "A lease lost before send is not used");
+        }
+        Check(sender.Count(leaseMobile) == 0, "No send occurs after the lease is lost");
+
+        const string lateMobile = "09100000511";
+        await SeedAsync("review:late-result", lateMobile);
+        var replacementClaim = Guid.NewGuid();
+        var lateHooks = new SmsDispatchHooks
+        {
+            BeforeSend = async (id, ct) =>
+            {
+                await using var hookDb = new WindowDbContext(options);
+                await hookDb.SmsNotificationOutbox.Where(row => row.Id == id)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(row => row.ClaimToken, replacementClaim)
+                        .SetProperty(row => row.LeaseUntilUtc, clock.GetUtcNow().AddMinutes(5)), ct);
+            }
+        };
+        await using (var queueDb = new WindowDbContext(options))
+        {
+            var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            Check(await queue.DispatchAsync("worker-late", 1, lateHooks) == 0, "A late result is discarded after losing the claim");
+            var lateRow = await queueDb.SmsNotificationOutbox.AsNoTracking().SingleAsync(row => row.EventKey == "review:late-result");
+            Check(lateRow.Status == SmsNotificationStatus.Sending,
+                "The old worker did not overwrite the new claim with a sent result");
+        }
         Console.WriteLine("PASS: SMS outbox enqueue, rollback, dedupe, disabled, retry, lease and concurrency checks.");
     }
 
