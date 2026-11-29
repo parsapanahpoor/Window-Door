@@ -684,9 +684,9 @@ try
             adminUser.IsBan = true;
             await db.SaveChangesAsync();
             var dispatched = await queue.DispatchAsync("worker-registration");
-            var states = string.Join(",", (await db.SmsNotificationOutbox.Where(row => row.EventKey == eventKey).ToListAsync())
-                .Select(row => $"{row.RecipientMobile}:{row.Status}:{row.LastError}"));
-            Check(dispatched == 2, $"Only the still-eligible admins are delivered (returned {dispatched}; {states})");
+            var states = string.Join(" | ", (await db.SmsNotificationOutbox.Where(row => row.EventKey == eventKey).ToListAsync())
+                .Select(row => $"{row.RecipientMobile}:{row.Status}:del={row.IsDelete}:next={row.NextAttemptAtUtc:O}:lease={row.LeaseUntilUtc:O}:err={row.LastError}"));
+            Check(dispatched == 2, $"Only the still-eligible admins are delivered (now={clock.GetUtcNow():O}; returned {dispatched}; {states})");
             Check(sender.Count("09100000601") == 0
                 && sender.Count("09100000011") == 1
                 && sender.Count("09100000602") == 1,
