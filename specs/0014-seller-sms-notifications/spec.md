@@ -181,3 +181,15 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
 - Not implemented yet: registration/review event hooks, subscription reminder eligibility and the
   standalone runner/scheduler. Template names remain empty and disabled by default; no real SMS was
   sent.
+
+## Registration completion — 2026-11-29
+- Baseline migration `20261129235233_BaselineSellerRegistrationNotifications` marks pre-existing stores
+  with `SellerRegistrationNotifiedAtUtc` so later login/confirmation cannot generate historical events;
+  the marker is explicitly not evidence of delivery.
+- `ActiveUserMobile` wraps confirmation, the one-time flag and outbox rows in one transaction; the
+  notifier claims the flag with a conditional update so concurrent writers produce one event. A
+  rollback test proves confirmation and outbox rows disappear together. `VerifyAsync` and store
+  creation already run inside transactions.
+- Tests pass: baseline store generates nothing, two independent writers produce one event and one row
+  per normalized mobile, no eligible admin records the event without rows and without regenerating,
+  and rollback leaves the mobile unconfirmed with no outbox row.

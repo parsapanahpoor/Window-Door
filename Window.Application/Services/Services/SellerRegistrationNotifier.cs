@@ -20,12 +20,20 @@ public static class SellerRegistrationNotifier
         ulong marketId,
         CancellationToken cancellationToken = default)
     {
-        var market = await db.Market.FirstOrDefaultAsync(m => m.Id == marketId && !m.IsDelete, cancellationToken);
+        var market = await db.Market.AsNoTracking().FirstOrDefaultAsync(m => m.Id == marketId && !m.IsDelete, cancellationToken);
         if (market is null || market.SellerRegistrationNotifiedAtUtc is not null) return false;
 
         var owner = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == market.UserId, cancellationToken);
         if (owner is null || owner.IsDelete || owner.IsBan || !owner.IsMobileConfirm) return false;
         if (MobileNumber.Normalize(owner.Mobile) is null) return false;
+
+        // Claim the one-time event atomically. A concurrent writer sees 0 and does nothing.
+        var claimed = await db.Market
+            .Where(item => item.Id == market.Id && !item.IsDelete && item.SellerRegistrationNotifiedAtUtc == null)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.SellerRegistrationNotifiedAtUtc, DateTime.UtcNow), cancellationToken);
+
+        if (claimed != 1) return false;
 
         var adminRoleIds = await db.UserRoles.AsNoTracking()
             .Where(assignment => !assignment.IsDelete && assignment.Role.RoleUniqueName == AdminRoleUniqueName)
@@ -48,9 +56,7 @@ public static class SellerRegistrationNotifier
             .Select(group => group.OrderBy(admin => admin.Id).First())
             .ToList();
 
-        // Marked even when no eligible admin exists so a later login never regenerates the event.
-        market.SellerRegistrationNotifiedAtUtc = DateTime.UtcNow;
-
+        // The flag was claimed above; the caller's transaction persists the outbox rows with it.
         foreach (var recipient in recipients)
         {
             await queue.EnqueueAsync(

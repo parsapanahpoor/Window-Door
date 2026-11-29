@@ -381,25 +381,36 @@ namespace Window.Application.Services
 
             #endregion
 
-            #region Update User 
+            #region Update User
 
-            user.IsMobileConfirm = true;
-            user.MobileActivationCode = new Random().Next(10000, 999999).ToString();
-
-            await _context.SaveChangesAsync();
-
-            if (_smsNotifications is not null)
+            await using var activationTransaction = await _context.Database.BeginTransactionAsync();
+            try
             {
-                var marketId = await _context.Market
-                    .Where(market => market.UserId == user.Id && !market.IsDelete)
-                    .Select(market => market.Id)
-                    .FirstOrDefaultAsync();
+                user.IsMobileConfirm = true;
+                user.MobileActivationCode = new Random().Next(10000, 999999).ToString();
 
-                if (marketId != 0)
+                await _context.SaveChangesAsync();
+
+                if (_smsNotifications is not null)
                 {
-                    await SellerRegistrationNotifier.TryEnqueueAsync(_context, _smsNotifications, marketId);
-                    await _context.SaveChangesAsync();
+                    var marketId = await _context.Market
+                        .Where(market => market.UserId == user.Id && !market.IsDelete)
+                        .Select(market => market.Id)
+                        .FirstOrDefaultAsync();
+
+                    if (marketId != 0)
+                    {
+                        await SellerRegistrationNotifier.TryEnqueueAsync(_context, _smsNotifications, marketId);
+                        await _context.SaveChangesAsync();
+                    }
                 }
+
+                await activationTransaction.CommitAsync();
+            }
+            catch
+            {
+                try { await activationTransaction.RollbackAsync(); } catch { /* already rolled back */ }
+                throw;
             }
 
             #endregion

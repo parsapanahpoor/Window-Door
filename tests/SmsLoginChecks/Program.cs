@@ -701,6 +701,146 @@ try
         Console.WriteLine("PASS: SMS outbox enqueue, rollback, dedupe, disabled, retry, lease and concurrency checks.");
     }
 
+    // Seller registration event: baseline, concurrency, no-admin and rollback.
+    {
+        var registrationConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["SmsNotifications:SellerRegisteredAdmin:Enabled"] = "true",
+            ["SmsNotifications:SellerRegisteredAdmin:Template"] = OfflineSms.SellerRegistrationTemplate
+        }).Build();
+        using var smsServices = new ServiceCollection()
+            .AddDbContext<WindowDbContext>(builder => builder.UseSqlServer(connection))
+            .BuildServiceProvider();
+        var scopeFactory = smsServices.GetRequiredService<IServiceScopeFactory>();
+
+        await using (var baselineDb = new WindowDbContext(options))
+        {
+            var owner = CreateUser("09100000701", legacyPassword, confirmed: true);
+            baselineDb.Users.Add(owner);
+            await baselineDb.SaveChangesAsync();
+            var market = new Window.Domain.Entities.Market.Market
+            {
+                UserId = owner.Id,
+                MarketName = "فروشگاه تاریخی",
+                CreateDate = DateTime.Now.AddYears(-1),
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller,
+                SellerRegistrationNotifiedAtUtc = DateTime.UtcNow.AddYears(-1)
+            };
+            baselineDb.Market.Add(market);
+            await baselineDb.SaveChangesAsync();
+            var queue = new SmsNotificationQueue(baselineDb, sender, registrationConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            Check(!await SellerRegistrationNotifier.TryEnqueueAsync(baselineDb, queue, market.Id),
+                "A baseline historical store generates no registration event");
+            await baselineDb.SaveChangesAsync();
+            Check(!await baselineDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey == $"SellerRegistered:{market.Id}"),
+                "The baseline store produces no outbox rows");
+        }
+
+        await using (var concurrentDb = new WindowDbContext(options))
+        {
+            var owner = CreateUser("09100000702", legacyPassword, confirmed: true);
+            concurrentDb.Users.Add(owner);
+            await concurrentDb.SaveChangesAsync();
+            var market = new Window.Domain.Entities.Market.Market
+            {
+                UserId = owner.Id, MarketName = "فروشگاه رقابتی ثبت‌نام", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+            };
+            concurrentDb.Market.Add(market);
+            await concurrentDb.SaveChangesAsync();
+            var marketId = market.Id;
+
+            await using var firstDb = new WindowDbContext(options);
+            await using var secondDb = new WindowDbContext(options);
+            var firstQueue = new SmsNotificationQueue(firstDb, sender, registrationConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            var secondQueue = new SmsNotificationQueue(secondDb, sender, registrationConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+
+            async Task<bool> Run(WindowDbContext db, SmsNotificationQueue queue)
+            {
+                var result = await SellerRegistrationNotifier.TryEnqueueAsync(db, queue, marketId);
+                await db.SaveChangesAsync();
+                return result;
+            }
+
+            var results = await Task.WhenAll(Run(firstDb, firstQueue), Run(secondDb, secondQueue));
+            Check(results.Count(result => result) == 1, "Exactly one concurrent writer claims the registration event");
+            await using var checkDb = new WindowDbContext(options);
+            var eventRows = await checkDb.SmsNotificationOutbox.Where(row => row.EventKey == $"SellerRegistered:{marketId}").ToListAsync();
+            Check(eventRows.GroupBy(row => row.RecipientMobile).All(group => group.Count() == 1),
+                "Concurrent notification creates one row per normalized mobile");
+        }
+
+        await using (var noAdminDb = new WindowDbContext(options))
+        {
+            var previouslyActiveIds = await noAdminDb.Users.AsNoTracking()
+                .Where(user => !user.IsDelete && !user.IsBan).Select(user => user.Id).ToListAsync();
+            await noAdminDb.Users.Where(user => previouslyActiveIds.Contains(user.Id))
+                .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.IsBan, true));
+            var owner = CreateUser("09100000703", legacyPassword, confirmed: true);
+            noAdminDb.Users.Add(owner);
+            await noAdminDb.SaveChangesAsync();
+            var market = new Window.Domain.Entities.Market.Market
+            {
+                UserId = owner.Id, MarketName = "فروشگاه بدون ادمین", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+            };
+            noAdminDb.Market.Add(market);
+            await noAdminDb.SaveChangesAsync();
+
+            var queue = new SmsNotificationQueue(noAdminDb, sender, registrationConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            Check(await SellerRegistrationNotifier.TryEnqueueAsync(noAdminDb, queue, market.Id),
+                "A store with no eligible admin still records the one-time event");
+            await noAdminDb.SaveChangesAsync();
+            Check(!await noAdminDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey == $"SellerRegistered:{market.Id}"),
+                "No outbox rows exist without an eligible admin");
+            Check(!await SellerRegistrationNotifier.TryEnqueueAsync(noAdminDb, queue, market.Id),
+                "A later call does not regenerate the event without an admin");
+            await noAdminDb.Users.Where(user => previouslyActiveIds.Contains(user.Id))
+                .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.IsBan, false));
+        }
+
+        string rollbackEventKey;
+        await using (var rollbackDb = new WindowDbContext(options))
+        {
+            var owner = CreateUser("09100000704", legacyPassword, confirmed: false);
+            rollbackDb.Users.Add(owner);
+            await rollbackDb.SaveChangesAsync();
+            var market = new Window.Domain.Entities.Market.Market
+            {
+                UserId = owner.Id, MarketName = "فروشگاه rollback", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+            };
+            rollbackDb.Market.Add(market);
+            await rollbackDb.SaveChangesAsync();
+            rollbackEventKey = $"SellerRegistered:{market.Id}";
+
+            var queue = new SmsNotificationQueue(rollbackDb, sender, registrationConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            await using var transaction = await rollbackDb.Database.BeginTransactionAsync();
+            owner.IsMobileConfirm = true;
+            await rollbackDb.SaveChangesAsync();
+            await SellerRegistrationNotifier.TryEnqueueAsync(rollbackDb, queue, market.Id);
+            await rollbackDb.SaveChangesAsync();
+            await transaction.RollbackAsync();
+        }
+        await using (var verifyRollbackDb = new WindowDbContext(options))
+        {
+            var owner = await verifyRollbackDb.Users.AsNoTracking().SingleAsync(user => user.Mobile == "09100000704");
+            Check(!owner.IsMobileConfirm, "The mobile confirmation rolls back with the outbox write");
+            Check(!await verifyRollbackDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey == rollbackEventKey),
+                "No registration row survives the rollback");
+        }
+        Console.WriteLine("PASS: seller registration baseline, concurrency, no-admin and rollback checks.");
+    }
+
     await HttpChecks.RunAsync(options, sender, clock);
     Console.WriteLine("PASS: SQL migration, legacy normalization, disputed mobiles, admin and ordinary SMS sign-in, replay, concurrency, cooldown, failures and HTTP flow.");
 }
