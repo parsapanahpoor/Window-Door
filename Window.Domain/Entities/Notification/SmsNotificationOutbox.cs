@@ -16,7 +16,8 @@ public enum SmsNotificationStatus
     Sending = 1,
     Sent = 2,
     Failed = 3,
-    Disabled = 4
+    Disabled = 4,
+    Skipped = 5
 }
 
 /// <summary>
@@ -32,6 +33,9 @@ public class SmsNotificationOutbox : BaseEntity
 
     /// <summary>Normalized Iranian mobile used for deduplication and delivery.</summary>
     public string RecipientMobile { get; set; } = string.Empty;
+
+    /// <summary>Stable recipient identity; re-checked before every send.</summary>
+    public ulong? RecipientUserId { get; set; }
 
     public string? Token1 { get; set; }
 

@@ -20,6 +20,9 @@ namespace Window.Domain.Entities.Market
 
         public int ActivationTariff { get; set; }
 
+        /// <summary>Set once when the new-seller notification was generated for this store.</summary>
+        public DateTime? SellerRegistrationNotifiedAtUtc { get; set; }
+
         #endregion
 
         #region relations

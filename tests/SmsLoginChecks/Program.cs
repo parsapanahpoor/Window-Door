@@ -626,6 +626,72 @@ try
                 "A claim lost immediately before send is not dispatched");
         }
         Check(sender.Count(preSendMobile) == 0, "No provider call happens after the pre-send ownership check fails");
+
+        // Seller registration notification: both orderings, once per store, admin filtering.
+        var registrationConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["SmsNotifications:SellerRegisteredAdmin:Enabled"] = "true",
+            ["SmsNotifications:SellerRegisteredAdmin:Template"] = "Register"
+        }).Build();
+        await using (var db = new WindowDbContext(options))
+        {
+            var adminRole = await db.Roles.SingleAsync(role => role.RoleUniqueName == "Admin");
+            var adminUser = CreateUser("09100000601", legacyPassword, confirmed: true);
+            var multiRole = CreateUser("09100000602", legacyPassword, confirmed: true);
+            var seller = CreateUser("09100000603", legacyPassword, confirmed: false);
+            var normal = CreateUser("09100000604", legacyPassword, confirmed: true);
+            db.Users.AddRange(adminUser, multiRole, seller, normal);
+            await db.SaveChangesAsync();
+            db.UserRoles.AddRange(
+                new UserRole { UserId = adminUser.Id, RoleId = adminRole.Id },
+                new UserRole { UserId = multiRole.Id, RoleId = adminRole.Id },
+                new UserRole { UserId = multiRole.Id, RoleId = 4 });
+            var market = new Window.Domain.Entities.Market.Market
+            {
+                UserId = seller.Id,
+                MarketName = "فروشگاه اطلاع‌رسانی",
+                CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+            };
+            db.Market.Add(market);
+            await db.SaveChangesAsync();
+
+            var queue = new SmsNotificationQueue(db, sender, registrationConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            var eventKey = $"SellerRegistered:{market.Id}";
+
+            Check(!await SellerRegistrationNotifier.TryEnqueueAsync(db, queue, market.Id),
+                "An unconfirmed owner does not generate the registration event");
+            await db.SaveChangesAsync();
+            Check(!await db.SmsNotificationOutbox.AnyAsync(row => row.EventKey == eventKey),
+                "No outbox row exists before the mobile is confirmed");
+
+            seller.IsMobileConfirm = true;
+            await db.SaveChangesAsync();
+            Check(await SellerRegistrationNotifier.TryEnqueueAsync(db, queue, market.Id),
+                "The confirmed owner generates the registration event once");
+            await db.SaveChangesAsync();
+            var rows = await db.SmsNotificationOutbox.Where(row => row.EventKey == eventKey).ToListAsync();
+            Check(rows.Count == 3
+                && rows.Any(row => row.RecipientMobile == "09100000011")
+                && rows.Any(row => row.RecipientMobile == "09100000601")
+                && rows.Any(row => row.RecipientMobile == "09100000602"),
+                $"All eligible admins receive the event once (got {rows.Count}: {string.Join(",", rows.Select(row => row.RecipientMobile))})");
+            Check(!await SellerRegistrationNotifier.TryEnqueueAsync(db, queue, market.Id),
+                "A repeated call does not create the event again");
+
+            adminUser.IsBan = true;
+            await db.SaveChangesAsync();
+            var dispatched = await queue.DispatchAsync("worker-registration");
+            var states = string.Join(",", (await db.SmsNotificationOutbox.Where(row => row.EventKey == eventKey).ToListAsync())
+                .Select(row => $"{row.RecipientMobile}:{row.Status}:{row.LastError}"));
+            Check(dispatched == 2, $"Only the still-eligible admins are delivered (returned {dispatched}; {states})");
+            Check(sender.Count("09100000601") == 0
+                && sender.Count("09100000011") == 1
+                && sender.Count("09100000602") == 1,
+                "The banned recipient is skipped and the eligible recipients receive one message each");
+        }
         Console.WriteLine("PASS: SMS outbox enqueue, rollback, dedupe, disabled, retry, lease and concurrency checks.");
     }
 

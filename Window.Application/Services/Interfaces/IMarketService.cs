@@ -17,7 +17,7 @@ namespace Window.Application.Services.Interfaces
         /// without saving. Callers that must also create the user atomically use this method
         /// and call SaveChanges once inside their transaction.
         /// </summary>
-        void AddMarketEntities(ulong userId, string titleName);
+        Window.Domain.Entities.Market.Market AddMarketEntities(ulong userId, string titleName);
 
         bool IsValidMarketName(string? titleName);
 

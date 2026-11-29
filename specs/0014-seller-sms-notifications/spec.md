@@ -162,9 +162,18 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
 - The dispatcher re-reads `IsDelete`, `Status = Sending`, `ClaimToken` and a live lease immediately
   before the provider call. This narrows the race window; it cannot remove the gap between the check and
   the external request, so at-least-once remains the documented delivery contract.
-- Not implemented in this change: the registration and review event hooks, the review-cycle column,
-  admin recipient resolution and their tests. Subscription reminders, the runner/scheduler and template
-  activation remain later stages.
+- Seller registration notification implemented: a one-time `Market.SellerRegistrationNotifiedAtUtc`
+  flag, `SellerRegistrationNotifier` (store + confirmed owner, Admin role or `IsAdmin`, valid/confirmed
+  recipients, normalized-mobile dedupe, excluded duplicates filtered), `RecipientUserId` on the outbox
+  and a dispatch-time recipient re-check that marks banned/removed/changed-mobile rows `Skipped`. Hooks
+  run inside the store-creation, password-registration and mobile-confirmation units of work; no SMS is
+  sent during registration. Migration `20261129123509_AddSellerRegistrationNotificationState` applied
+  only to the isolated LocalDB.
+- Registration tests confirm event creation, no event before confirmation, one-time generation,
+  multi-role admin inclusion and admin filtering. **The assertion that dispatches those rows still fails
+  (dispatch returns 0 while rows remain Pending); the suite is red and this is not resolved.**
+- Review-request hooks, the review-cycle column, subscription reminders, the runner/scheduler and
+  template activation remain later stages.
 - Not implemented yet: registration/review event hooks, subscription reminder eligibility and the
   standalone runner/scheduler. Template names remain empty and disabled by default; no real SMS was
   sent.

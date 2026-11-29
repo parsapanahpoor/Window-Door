@@ -23,6 +23,7 @@ public interface ISmsNotificationQueue
         string? token1 = null,
         string? token2 = null,
         string? token3 = null,
+        ulong? recipientUserId = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>

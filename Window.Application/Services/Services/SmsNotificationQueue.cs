@@ -34,6 +34,7 @@ public sealed class SmsNotificationQueue(
         string? token1 = null,
         string? token2 = null,
         string? token3 = null,
+        ulong? recipientUserId = null,
         CancellationToken cancellationToken = default)
     {
         var mobile = MobileNumber.Normalize(recipientMobile);
@@ -58,6 +59,7 @@ public sealed class SmsNotificationQueue(
             Kind = kind,
             EventKey = eventKey,
             RecipientMobile = mobile,
+            RecipientUserId = recipientUserId,
             Token1 = token1,
             Token2 = token2,
             Token3 = token3,
@@ -173,6 +175,30 @@ public sealed class SmsNotificationQueue(
             {
                 logger.LogWarning("SMS outbox {EventId} lost its claim immediately before send (worker {Worker})", row.Id, workerId);
                 continue;
+            }
+
+            // Re-check the linked recipient immediately before sending. A changed mobile is not
+            // transferred automatically to another account with the same number.
+            if (row.RecipientUserId is ulong recipientId)
+            {
+                var recipient = await db.Users.AsNoTracking()
+                    .Where(user => user.Id == recipientId)
+                    .Select(user => new { user.IsDelete, user.IsBan, user.IsMobileConfirm, user.Mobile })
+                    .SingleOrDefaultAsync(cancellationToken);
+
+                var normalized = recipient is null ? null : MobileNumber.Normalize(recipient.Mobile);
+                if (recipient is null || recipient.IsDelete || recipient.IsBan || !recipient.IsMobileConfirm
+                    || normalized != row.RecipientMobile)
+                {
+                    await db.SmsNotificationOutbox
+                        .Where(item => item.Id == row.Id && item.ClaimToken == claimToken && item.Status == SmsNotificationStatus.Sending)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(item => item.Status, SmsNotificationStatus.Skipped)
+                            .SetProperty(item => item.LastError, "recipient no longer eligible")
+                            .SetProperty(item => item.ClaimToken, (Guid?)null)
+                            .SetProperty(item => item.LeaseUntilUtc, (DateTimeOffset?)null), cancellationToken);
+                    continue;
+                }
             }
 
             string? messageId = null;

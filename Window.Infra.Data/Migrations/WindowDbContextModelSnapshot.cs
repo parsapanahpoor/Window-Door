@@ -1058,6 +1058,9 @@ namespace Window.Infra.Data.Migrations
                     b.Property<decimal?>("RoleId")
                         .HasColumnType("decimal(20,0)");
 
+                    b.Property<DateTime?>("SellerRegistrationNotifiedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<decimal>("UserId")
                         .HasColumnType("decimal(20,0)");
 
@@ -1577,6 +1580,9 @@ namespace Window.Infra.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<decimal?>("RecipientUserId")
+                        .HasColumnType("decimal(20,0)");
+
                     b.Property<DateTimeOffset?>("SentAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -1596,6 +1602,8 @@ namespace Window.Infra.Data.Migrations
                         .HasColumnType("nvarchar(200)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RecipientUserId");
 
                     b.HasIndex("RecipientMobile", "EventKey")
                         .IsUnique();

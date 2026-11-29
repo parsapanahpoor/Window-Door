@@ -324,6 +324,7 @@ public class WindowDbContext : DbContext
         smsOutbox.HasIndex(row => new { row.Status, row.NextAttemptAtUtc });
         smsOutbox.Property(row => row.EventKey).HasMaxLength(200).IsRequired();
         smsOutbox.Property(row => row.RecipientMobile).HasMaxLength(20).IsRequired();
+        smsOutbox.HasIndex(row => row.RecipientUserId);
         smsOutbox.Property(row => row.Token1).HasMaxLength(200);
         smsOutbox.Property(row => row.Token2).HasMaxLength(200);
         smsOutbox.Property(row => row.Token3).HasMaxLength(200);
