@@ -631,7 +631,7 @@ try
         var registrationConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["SmsNotifications:SellerRegisteredAdmin:Enabled"] = "true",
-            ["SmsNotifications:SellerRegisteredAdmin:Template"] = "Register"
+            ["SmsNotifications:SellerRegisteredAdmin:Template"] = OfflineSms.SellerRegistrationTemplate
         }).Build();
         await using (var db = new WindowDbContext(options))
         {
@@ -683,14 +683,20 @@ try
 
             adminUser.IsBan = true;
             await db.SaveChangesAsync();
+            var adminMessagesBefore = sender.Count("09100000011");
             var dispatched = await queue.DispatchAsync("worker-registration");
-            var states = string.Join(" | ", (await db.SmsNotificationOutbox.Where(row => row.EventKey == eventKey).ToListAsync())
-                .Select(row => $"{row.RecipientMobile}:{row.Status}:del={row.IsDelete}:next={row.NextAttemptAtUtc:O}:lease={row.LeaseUntilUtc:O}:err={row.LastError}"));
-            Check(dispatched == 2, $"Only the still-eligible admins are delivered (now={clock.GetUtcNow():O}; returned {dispatched}; {states})");
+            await using var freshDb = new WindowDbContext(options);
+            var freshRows = await freshDb.SmsNotificationOutbox.Where(row => row.EventKey == eventKey).ToListAsync();
+            var states = string.Join(" | ", freshRows.Select(row =>
+                $"{row.RecipientMobile}:{row.Status}:attempts={row.Attempts}:next={row.NextAttemptAtUtc:O}:err={row.LastError}"));
+            Check(dispatched == 2, $"Only the still-eligible admins are delivered (returned {dispatched}; {states})");
+            Check(freshRows.Count(row => row.Status == SmsNotificationStatus.Sent) == 2
+                && freshRows.Single(row => row.RecipientMobile == "09100000601").Status == SmsNotificationStatus.Skipped,
+                $"Final states show two sends and one skipped recipient ({states})");
             Check(sender.Count("09100000601") == 0
-                && sender.Count("09100000011") == 1
+                && sender.Count("09100000011") == adminMessagesBefore + 1
                 && sender.Count("09100000602") == 1,
-                "The banned recipient is skipped and the eligible recipients receive one message each");
+                $"The banned recipient is skipped and the eligible recipients receive one message each (011={sender.Count("09100000011")}/{adminMessagesBefore}, 601={sender.Count("09100000601")}, 602={sender.Count("09100000602")})");
         }
         Console.WriteLine("PASS: SMS outbox enqueue, rollback, dedupe, disabled, retry, lease and concurrency checks.");
     }
@@ -743,6 +749,7 @@ sealed class TestClock : TimeProvider
 
 sealed class OfflineSms : ISMSService
 {
+    public const string SellerRegistrationTemplate = "SellerRegisteredAdmin-Test";
     private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _messages = new();
     public string? RejectedMobile { get; set; }
     public TaskCompletionSource<bool>? Started { get; set; }
@@ -760,8 +767,21 @@ sealed class OfflineSms : ISMSService
         if (template == "Wellcoming")
             return new SendResult { Messageid = 1, Status = 1 };
 
-        if (template != "Register" || token.Length is < 4 or > 6 || !token.All(char.IsAsciiDigit))
+        if (template == "Register")
+        {
+            if (token.Length is < 4 or > 6 || !token.All(char.IsAsciiDigit))
+                throw new InvalidOperationException("Unexpected provider payload.");
+        }
+        else if (template == SellerRegistrationTemplate)
+        {
+            // Store id plus store name; independent from the OTP contract.
+            if (token.Length is < 1 or > 20 || !token.All(char.IsAsciiDigit) || string.IsNullOrWhiteSpace(token2))
+                throw new InvalidOperationException("Unexpected seller-registration payload.");
+        }
+        else
+        {
             throw new InvalidOperationException("Unexpected provider payload.");
+        }
 
         _messages.GetOrAdd(receptor, _ => new()).Enqueue(token);
         return receptor == RejectedMobile ? null : new SendResult { Messageid = 1, Status = 1 };

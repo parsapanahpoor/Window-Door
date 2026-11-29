@@ -169,9 +169,13 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   run inside the store-creation, password-registration and mobile-confirmation units of work; no SMS is
   sent during registration. Migration `20261129123509_AddSellerRegistrationNotificationState` applied
   only to the isolated LocalDB.
-- Registration tests confirm event creation, no event before confirmation, one-time generation,
-  multi-role admin inclusion and admin filtering. **The assertion that dispatches those rows still fails
-  (dispatch returns 0 while rows remain Pending); the suite is red and this is not resolved.**
+- Registration tests pass: event creation, no event before confirmation, one-time generation,
+  multi-role admin inclusion, admin filtering, dispatch of the eligible recipients (two sends, banned
+  recipient `Skipped`) and final-state verification through a fresh DbContext. The fake SMS now has an
+  independent `SellerRegisteredAdmin-Test` template contract (numeric store id plus store name) while
+  the `Register` OTP validation is unchanged; final states are read with a fresh context rather than a
+  stale tracked one. Not yet implemented: transactional atomicity of `ActiveUserMobile`, a historical-store
+  baseline, and the remaining role/rollback/concurrency tests.
 - Review-request hooks, the review-cycle column, subscription reminders, the runner/scheduler and
   template activation remain later stages.
 - Not implemented yet: registration/review event hooks, subscription reminder eligibility and the
