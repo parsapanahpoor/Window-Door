@@ -26,8 +26,10 @@ public interface ISmsNotificationQueue
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Claims and processes a bounded batch. Each row is saved independently. Safe for
-    /// multiple concurrent workers; a row is only delivered once per successful send.
+    /// Claims and processes a bounded batch. Each row is claimed immediately before its own
+    /// send and a result is written only if the worker still owns that claim. A provider
+    /// timeout is ambiguous (the service may have accepted the message); delivery is therefore
+    /// at-least-once in that case and no exactly-once guarantee is made.
     /// </summary>
     Task<int> DispatchAsync(string workerId, int batchSize = 20, CancellationToken cancellationToken = default);
 }

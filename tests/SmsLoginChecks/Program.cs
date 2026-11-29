@@ -455,6 +455,9 @@ try
         await using (var checkDb = new WindowDbContext(options))
             Check(await checkDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey == "review:unsaved"),
                 "The caller's unsaved row survives dispatch and saves afterwards");
+        await using (var cleanupDb = new WindowDbContext(options))
+            await cleanupDb.SmsNotificationOutbox.Where(row => row.EventKey == "review:unsaved")
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Status, SmsNotificationStatus.Failed));
 
         async Task SeedAsync(string eventKey, string mobile)
         {
@@ -517,30 +520,85 @@ try
             Check(await queue.DispatchAsync("worker-lease-lost", 1, leaseHooks) == 0, "A lease lost before send is not used");
         }
         Check(sender.Count(leaseMobile) == 0, "No send occurs after the lease is lost");
+        await using (var cleanupDb = new WindowDbContext(options))
+            await cleanupDb.SmsNotificationOutbox.Where(row => row.EventKey == "review:lease-lost")
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Status, SmsNotificationStatus.Failed));
 
+        // The provider call stays in flight while another worker takes over the claim.
         const string lateMobile = "09100000511";
         await SeedAsync("review:late-result", lateMobile);
         var replacementClaim = Guid.NewGuid();
-        var lateHooks = new SmsDispatchHooks
-        {
-            BeforeSend = async (id, ct) =>
-            {
-                await using var hookDb = new WindowDbContext(options);
-                await hookDb.SmsNotificationOutbox.Where(row => row.Id == id)
-                    .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(row => row.ClaimToken, replacementClaim)
-                        .SetProperty(row => row.LeaseUntilUtc, clock.GetUtcNow().AddMinutes(5)), ct);
-            }
-        };
+        var lateStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lateHold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sender.Started = lateStarted;
+        sender.Hold = lateHold;
         await using (var queueDb = new WindowDbContext(options))
         {
             var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
                 NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
-            Check(await queue.DispatchAsync("worker-late", 1, lateHooks) == 0, "A late result is discarded after losing the claim");
-            var lateRow = await queueDb.SmsNotificationOutbox.AsNoTracking().SingleAsync(row => row.EventKey == "review:late-result");
-            Check(lateRow.Status == SmsNotificationStatus.Sending,
-                "The old worker did not overwrite the new claim with a sent result");
+            var dispatch = queue.DispatchAsync("worker-late", 1, new SmsDispatchHooks
+            {
+                BeforeSend = async (id, ct) =>
+                {
+                    await using var hookDb = new WindowDbContext(options);
+                    var key = await hookDb.SmsNotificationOutbox.AsNoTracking()
+                        .Where(row => row.Id == id).Select(row => row.EventKey).SingleAsync(ct);
+                    Check(key == "review:late-result", "The late-result hook targets its own row");
+                }
+            });
+
+            await lateStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await using (var takeover = new WindowDbContext(options))
+            {
+                await takeover.SmsNotificationOutbox.Where(row => row.EventKey == "review:late-result")
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(row => row.ClaimToken, replacementClaim)
+                        .SetProperty(row => row.LeaseUntilUtc, clock.GetUtcNow().AddMinutes(5))
+                        .SetProperty(row => row.ProviderMessageId, "new-worker")
+                        .SetProperty(row => row.NextAttemptAtUtc, clock.GetUtcNow().AddHours(1)));
+            }
+
+            lateHold.TrySetResult(true);
+            Check(await dispatch == 0, "The late result is discarded after the claim changed");
+            var lateRow = await queueDb.SmsNotificationOutbox.AsNoTracking()
+                .SingleAsync(row => row.EventKey == "review:late-result");
+            Check(lateRow.ClaimToken == replacementClaim
+                && lateRow.Status == SmsNotificationStatus.Sending
+                && lateRow.ProviderMessageId == "new-worker"
+                && lateRow.NextAttemptAtUtc > clock.GetUtcNow(),
+                "The old worker did not modify the new claim, state, result or retry time");
         }
+        sender.Started = null;
+        sender.Hold = null;
+
+        // A long send keeps its live lease, so a second worker cannot send it concurrently.
+        const string longMobile = "09100000512";
+        await SeedAsync("review:long", longMobile);
+        var longStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var longHold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sender.Started = longStarted;
+        sender.Hold = longHold;
+        await using (var queueDb = new WindowDbContext(options))
+        {
+            var queue = new SmsNotificationQueue(queueDb, sender, enabledConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            var dispatch = queue.DispatchAsync("worker-long");
+
+            await longStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await using (var secondDb = new WindowDbContext(options))
+            {
+                var secondWorker = new SmsNotificationQueue(secondDb, sender, enabledConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                Check(await secondWorker.DispatchAsync("worker-long-second") == 0,
+                    "A live lease blocks a second worker during a long send");
+            }
+
+            longHold.TrySetResult(true);
+            Check(await dispatch == 1, "The long send completes once");
+        }
+        Check(sender.Count(longMobile) == 1, "The long send produced one provider call");
+        sender.Started = null;
+        sender.Hold = null;
         Console.WriteLine("PASS: SMS outbox enqueue, rollback, dedupe, disabled, retry, lease and concurrency checks.");
     }
 
@@ -594,20 +652,26 @@ sealed class OfflineSms : ISMSService
 {
     private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _messages = new();
     public string? RejectedMobile { get; set; }
+    public TaskCompletionSource<bool>? Started { get; set; }
+    public TaskCompletionSource<bool>? Hold { get; set; }
 
     public string Code(string mobile) => _messages[mobile].Last();
     public int Count(string mobile) => _messages.TryGetValue(mobile, out var codes) ? codes.Count : 0;
 
-    public Task<SendResult?> SendLookupSMS(string receptor, string token, string? token2, string? token3, string template)
+    public async Task<SendResult?> SendLookupSMS(string receptor, string token, string? token2, string? token3, string template)
     {
+        Started?.TrySetResult(true);
+        if (Hold is not null)
+            await Hold.Task;
+
         if (template == "Wellcoming")
-            return Task.FromResult<SendResult?>(new SendResult { Messageid = 1, Status = 1 });
+            return new SendResult { Messageid = 1, Status = 1 };
 
         if (template != "Register" || token.Length is < 4 or > 6 || !token.All(char.IsAsciiDigit))
             throw new InvalidOperationException("Unexpected provider payload.");
 
         _messages.GetOrAdd(receptor, _ => new()).Enqueue(token);
-        return Task.FromResult<SendResult?>(receptor == RejectedMobile ? null : new SendResult { Messageid = 1, Status = 1 });
+        return receptor == RejectedMobile ? null : new SendResult { Messageid = 1, Status = 1 };
     }
 
     public Task<SendResult?> SendSimpleSMS(string receptor, string message) => throw new NotSupportedException();

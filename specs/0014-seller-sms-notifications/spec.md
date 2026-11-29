@@ -143,10 +143,21 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
 - `DispatchAsync` claims with an atomic conditional update and lease, recovers expired leases, skips
   rows delivered before, re-checks settings, retries with bounded backoff, records a per-row result and
   clears claims. Each row is saved independently. Delivery exactly-once is not claimed.
-- Tests in `tests/SmsLoginChecks` pass: unsaved enqueue rollback, normalized-mobile dedupe, disabled
-  rows not sent after enabling, one-delivery, provider retry with backoff, expired-lease recovery,
-  two independent workers racing on the same row (exactly one delivery) and the attempt-limit
-  transition to `Failed`. The suite exits 0; the Edge registration UI checks at 360/768/1440 also pass.
+- Dispatch hardening: each row is claimed immediately before its own send with all eligibility
+  conditions re-checked in the conditional update; results are written only when the worker still owns
+  the claim and the row is `Sending`, and the affected-row count is checked. Dispatch runs on a
+  dedicated DbContext from a new scope, so unsaved caller rows are untouched. Hooks verify the target
+  `EventKey`; each test cleans its own row.
+- Long send: the existing SMS client bounds a provider call with its 15-second HTTP timeout, which is
+  shorter than the 2-minute lease, so a second worker cannot claim a row during a normal send. A held
+  provider call keeps its lease; a concurrent dispatcher returns zero. If a process stalls beyond the
+  lease, another worker may take over; the old worker's late result is discarded because the conditional
+  update no longer matches its claim token. `ISMSService` has no cancellation token, so cancelling the
+  awaited call does not cancel the external request; a timeout remains ambiguous and the row may be
+  retried (at-least-once).
+- Tests pass: caller unsaved-change isolation, claim-time eligibility change, deleted row, lease lost
+  before send, late result while the provider call is held (new claim/state/result/retry time preserved),
+  and a long send blocking a second worker. The suite exits 0.
 - Not implemented yet: registration/review event hooks, subscription reminder eligibility and the
   standalone runner/scheduler. Template names remain empty and disabled by default; no real SMS was
   sent.
