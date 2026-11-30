@@ -1,62 +1,40 @@
-﻿using Microsoft.EntityFrameworkCore.Storage;
-using Window.Application.Common.IUnitOfWork;
+using Microsoft.EntityFrameworkCore;
+using Window.Application.Services.Interfaces;
+using Window.Application.Services.Services;
+using Window.Data.Context;
 using Window.Domain.Entities.Market;
-using Window.Domain.Interfaces.OrderCheque;
-
 namespace Window.Application.CQRS.SellerPanel.SellerChequeInfo.Command.AddOrEditSellerChequeInfo;
-
-public record AddOrEditSellerChqueInfoCommandHandler : IRequestHandler<AddOrEditSellerChqueInfoCommand, bool>
+public record AddOrEditSellerChqueInfoCommandHandler(WindowDbContext Db, ISmsNotificationQueue Queue)
+    : IRequestHandler<AddOrEditSellerChqueInfoCommand, bool>
 {
-    #region Ctor
-
-    private readonly IOrderChequeQueryRepository _orderChequeQueryRepository;
-    private readonly IOrderChequeCommandRepository _orderChequeCommandRepository;
-    private readonly IUnitOfWork _unitOfWork;
-
-    public AddOrEditSellerChqueInfoCommandHandler(IOrderChequeQueryRepository orderChequeQueryRepository,
-                                                  IOrderChequeCommandRepository orderChequeCommandRepository,
-                                                  IUnitOfWork unitOfWork)
-    {
-        _orderChequeCommandRepository = orderChequeCommandRepository;
-        _orderChequeQueryRepository = orderChequeQueryRepository;
-        _unitOfWork = unitOfWork;
-    }
-
-    #endregion
-
     public async Task<bool> Handle(AddOrEditSellerChqueInfoCommand request, CancellationToken cancellationToken)
     {
-        //Get Seller Cheque Info
-        var chequeInfo = await _orderChequeQueryRepository.Get_SellerChequeInfo_BySellerUserId(request.SellerUserId , cancellationToken);
-
-        //Add New Record
-        if (chequeInfo == null)
+        try { return await SaveAsync(request, cancellationToken); }
+        catch (Exception ex) when (ex.GetBaseException() is Microsoft.Data.SqlClient.SqlException { Number: 1205 })
         {
-            var newChequeInfo = new Domain.Entities.Market.SellerChequeInfo()
-            {
-                CountOfCheque = request.CountOfCheque,
-                CreateDate = DateTime.Now,
-                HasLimitation = request.HasLimitation,
-                IsDelete = false,
-                SellerMaximumDays = request.SellerMaximumDays,
-                SellerUserId = request.SellerUserId
-            };
-
-            await _orderChequeCommandRepository.AddSellerChequeInfo(newChequeInfo, cancellationToken);
-            await _unitOfWork.SaveChangesAsync();
+            Db.ChangeTracker.Clear();
+            return false;
         }
+    }
 
-        //Update Record
-        else
+    private async Task<bool> SaveAsync(AddOrEditSellerChqueInfoCommand request, CancellationToken cancellationToken)
+    {
+        if (request.CountOfCheque < 0 || request.SellerMaximumDays < 0) return false;
+        await using var transaction = await Db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
+        if (!await Db.Market.AnyAsync(m => m.UserId == request.SellerUserId && !m.IsDelete, cancellationToken)) return false;
+        var info = await Db.SellerChequeInfos.FirstOrDefaultAsync(i => i.SellerUserId == request.SellerUserId && !i.IsDelete, cancellationToken);
+        if (info != null && info.CountOfCheque == request.CountOfCheque && info.HasLimitation == request.HasLimitation && info.SellerMaximumDays == request.SellerMaximumDays) return true;
+        if (info == null)
         {
-            chequeInfo.CountOfCheque = request.CountOfCheque;
-            chequeInfo.SellerMaximumDays = request.SellerMaximumDays;
-            chequeInfo.HasLimitation = request.HasLimitation;
-
-            _orderChequeCommandRepository.Update_SellerChequeInfo(chequeInfo);
-            await _unitOfWork.SaveChangesAsync();
+            info = new Window.Domain.Entities.Market.SellerChequeInfo { SellerUserId = request.SellerUserId, CreateDate = DateTime.Now };
+            Db.SellerChequeInfos.Add(info);
         }
-
+        info.CountOfCheque = request.CountOfCheque;
+        info.HasLimitation = request.HasLimitation;
+        info.SellerMaximumDays = request.SellerMaximumDays;
+        await SellerReviewTransition.ApplyAsync(Db, Queue, request.SellerUserId, cancellationToken);
+        await Db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return true;
     }
 }

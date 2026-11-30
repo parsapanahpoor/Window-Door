@@ -213,7 +213,13 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 #region MiddleWares
 
+builder.Services.AddHostedService<Window.Web.SmsNotificationWorker>();
 var app = builder.Build();
+if (builder.Configuration.GetValue<bool>("notifications-once"))
+{
+    await Window.Web.SmsNotificationWorker.RunOnceAsync(app.Services, CancellationToken.None);
+    return;
+}
 
 if (!app.Environment.IsDevelopment())
 {

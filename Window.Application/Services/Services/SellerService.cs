@@ -41,12 +41,16 @@ namespace Window.Application.Services.Services
 
         private readonly ISMSService _smsService;
 
-        public SellerService(WindowDbContext context, IUserService userService, IWalletRepository walletRepository, ISMSService smsService)
+        private readonly ISmsNotificationQueue? _smsNotifications;
+
+        public SellerService(WindowDbContext context, IUserService userService, IWalletRepository walletRepository,
+            ISMSService smsService, ISmsNotificationQueue? smsNotifications = null)
         {
             _context = context;
             _userService = userService;
             _walletRepository = walletRepository;
             _smsService = smsService;
+            _smsNotifications = smsNotifications;
         }
 
         #endregion
@@ -559,26 +563,23 @@ namespace Window.Application.Services.Services
                 MarketId = market.Id,
             };
 
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             await _context.MarketLinks.AddAsync(addSellerLinksViewModel);
+            await SellerReviewTransition.ApplyAsync(_context, _smsNotifications, links.UserId.Value);
             await _context.SaveChangesAsync();
 
             #endregion
 
+            await transaction.CommitAsync();
             return AddSellerLinksResult.Success;
         }
 
         public async Task UpdateSellerStateAfterEditPersonalInfo(ulong userId)
         {
-            var market = await GetMarket(userId);
-            if (market == null) return;
-
-            market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-            var sellerInfo = await _context.MarketPersonalInfo
-                .FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete);
-            if (sellerInfo != null)
-                sellerInfo.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            await SellerReviewTransition.ApplyAsync(_context, _smsNotifications, userId);
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
         public async Task<List<AddSellerLinksViewModel>> GetSellerLinksForShowInAddSellerLinksPage(ulong userId)
         {
@@ -645,6 +646,7 @@ namespace Window.Application.Services.Services
 
             #endregion
 
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             #region Add Work Sample 
 
             MarketWorkSamle marketWorkSample = new MarketWorkSamle
@@ -670,25 +672,9 @@ namespace Window.Application.Services.Services
 
             #endregion
 
-            #region Update Seller State 
-
-            var seller = await _context.MarketPersonalInfo.FirstOrDefaultAsync(p => !p.IsDelete && p.UserId == workSample.UserId);
-
-            seller.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-
-            _context.MarketPersonalInfo.Update(seller);
+            await SellerReviewTransition.ApplyAsync(_context, _smsNotifications, workSample.UserId.Value);
             await _context.SaveChangesAsync();
-
-            #endregion
-
-            #region Update market State 
-
-            market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-
-            _context.Market.Update(market);
-            await _context.SaveChangesAsync();
-
-            #endregion
+            await transaction.CommitAsync();
 
             return AddSellerWorkSampleResult.Success;
         }
@@ -1085,6 +1071,7 @@ namespace Window.Application.Services.Services
 
             #endregion
 
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             #region Add Work Sample 
 
             MarketWorkSamle sellerWorkSample = new MarketWorkSamle
@@ -1100,25 +1087,9 @@ namespace Window.Application.Services.Services
 
             #endregion
 
-            #region Update Seller State 
-
-            var seller = await _context.MarketPersonalInfo.FirstOrDefaultAsync(p => !p.IsDelete && p.UserId == workSample.UserId);
-
-            seller.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-
-            _context.MarketPersonalInfo.Update(seller);
+            await SellerReviewTransition.ApplyAsync(_context, _smsNotifications, workSample.UserId.Value);
             await _context.SaveChangesAsync();
-
-            #endregion
-
-            #region Update Market 
-
-            market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-
-            _context.Market.Update(market);
-            await _context.SaveChangesAsync();
-
-            #endregion
+            await transaction.CommitAsync();
 
             return true;
         }
@@ -1138,6 +1109,7 @@ namespace Window.Application.Services.Services
 
             #region Get Personal Info 
 
+            await using var reviewTransaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             var sellerPersonalInfo = await _context.MarketPersonalInfo.Include(p => p.Market).FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete && !p.Market.IsDelete && p.Market.UserId == userId);
             if (sellerPersonalInfo == null) return UpdateSellerPersonalInfoResul.NotFound;
 
@@ -1151,6 +1123,28 @@ namespace Window.Application.Services.Services
             };
             if (replacements.Any(image => image.File != null && !image.File.IsImage()))
                 return UpdateSellerPersonalInfoResul.ImagesNotFound;
+
+            #region Detect a real change and the review cycle
+
+            var hasChanges = sellerPersonalInfo.NationalCode != info.NationalCode
+                || sellerPersonalInfo.CompanyName != info.CompanyName
+                || sellerPersonalInfo.Resume != info.Resume
+                || sellerPersonalInfo.PeriodTimesOfWork != info.PeriodTimesOfWork
+                || sellerPersonalInfo.WorkAddress != info.WorkAddress
+                || sellerPersonalInfo.SellerType != info.SellerType
+                || sellerPersonalInfo.CountryId != info.CountryId
+                || sellerPersonalInfo.CityId != info.CityId
+                || sellerPersonalInfo.StateId != info.StateId
+                || replacements.Any(image => image.File != null);
+
+            if (!hasChanges)
+                return UpdateSellerPersonalInfoResul.Success;
+
+            var wasWaitingForReview = sellerPersonalInfo.Market.MarketPersonalsInfoState
+                == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
+            var isNewReviewCycle = !wasWaitingForReview || sellerPersonalInfo.Market.ReviewCycleId is null;
+
+            #endregion
 
             #region Fill Entities
 
@@ -1169,8 +1163,11 @@ namespace Window.Application.Services.Services
             #endregion
 
             sellerPersonalInfo.Market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
+            if (isNewReviewCycle)
+                sellerPersonalInfo.Market.ReviewCycleId = Guid.NewGuid();
 
             var newImages = new List<string>();
+
             try
             {
                 foreach (var replacement in replacements)
@@ -1183,11 +1180,25 @@ namespace Window.Application.Services.Services
                     replacement.SetName(name);
                 }
                 await _context.SaveChangesAsync();
+
+                if (isNewReviewCycle && _smsNotifications is not null
+                    && sellerPersonalInfo.Market.ReviewCycleId is Guid reviewCycle)
+                {
+                    await SellerReviewNotifier.TryEnqueueAsync(_context, _smsNotifications,
+                        sellerPersonalInfo.Market.Id, reviewCycle, sellerPersonalInfo.Market.MarketName);
+                    await _context.SaveChangesAsync();
+                }
+
+                await reviewTransaction.CommitAsync();
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or DbUpdateException or SixLabors.ImageSharp.ImageFormatException)
+            catch (Exception error)
             {
+                try { await reviewTransaction.RollbackAsync(); } catch { /* already rolled back */ }
+                // Cleanup targets only the files created by this attempt; never hide an unexpected cause.
                 foreach (var name in newImages) TryRemoveProfileImage(name);
-                return UpdateSellerPersonalInfoResul.Faild;
+                if (error is IOException or UnauthorizedAccessException or DbUpdateException or SixLabors.ImageSharp.ImageFormatException)
+                    return UpdateSellerPersonalInfoResul.Faild;
+                throw;
             }
 
             foreach (var replacement in replacements)

@@ -19,6 +19,7 @@ using Microsoft.Data.SqlClient;
 using Window.Domain.ViewModels.Common;
 using Window.Domain.Entities.Market;
 using Window.Application.Services.Interfaces;
+using Window.Application.Services.Services;
 using Window.Application.Services.Implementation;
 using Window.Domain.ViewModels.Site.Account;
 using Window.Domain.ViewModels.Account;
@@ -40,6 +41,7 @@ namespace Window.Application.Services
         private static readonly HttpClient client = new HttpClient();
         private readonly ISMSService _smsservice;
         private readonly IMarketService _marketService;
+        private readonly ISmsNotificationQueue? _smsNotifications;
         private const string SmsOnlyPassword = "!sms-only";
 
         private static bool IsDuplicateOrDeadlock(Exception exception)
@@ -55,7 +57,7 @@ namespace Window.Application.Services
 
         public UserService(IConfiguration configuration, IUserRepository userRepository, IWalletService walletService, WindowDbContext context
                                 , IEmailSender emailSender, IViewRenderService viewRenderService, ISMSService smsservice,
-                                IMarketService marketService)
+                                IMarketService marketService, ISmsNotificationQueue? smsNotifications = null)
         {
             _configuration = configuration;
             _userRepository = userRepository;
@@ -65,6 +67,7 @@ namespace Window.Application.Services
             _viewRenderService = viewRenderService;
             _smsservice = smsservice;
             _marketService = marketService;
+            _smsNotifications = smsNotifications;
         }
 
         #endregion
@@ -157,8 +160,14 @@ namespace Window.Application.Services
                 // The store and its owner role are written only for the seller account type.
                 if (isSeller)
                 {
-                    _marketService.AddMarketEntities(user.Id, model.MarketName!);
+                    var market = _marketService.AddMarketEntities(user.Id, model.MarketName!);
                     await _context.SaveChangesAsync();
+
+                    if (_smsNotifications is not null)
+                    {
+                        await SellerRegistrationNotifier.TryEnqueueAsync(_context, _smsNotifications, market.Id);
+                        await _context.SaveChangesAsync();
+                    }
                 }
 
                 await transaction.CommitAsync();
@@ -372,12 +381,37 @@ namespace Window.Application.Services
 
             #endregion
 
-            #region Update User 
+            #region Update User
 
-            user.IsMobileConfirm = true;
-            user.MobileActivationCode = new Random().Next(10000, 999999).ToString();
+            await using var activationTransaction = await _context.Database.BeginTransactionAsync();
+            try
+            {
+                user.IsMobileConfirm = true;
+                user.MobileActivationCode = new Random().Next(10000, 999999).ToString();
 
-            await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync();
+
+                if (_smsNotifications is not null)
+                {
+                    var marketId = await _context.Market
+                        .Where(market => market.UserId == user.Id && !market.IsDelete)
+                        .Select(market => market.Id)
+                        .FirstOrDefaultAsync();
+
+                    if (marketId != 0)
+                    {
+                        await SellerRegistrationNotifier.TryEnqueueAsync(_context, _smsNotifications, marketId);
+                        await _context.SaveChangesAsync();
+                    }
+                }
+
+                await activationTransaction.CommitAsync();
+            }
+            catch
+            {
+                try { await activationTransaction.RollbackAsync(); } catch { /* already rolled back */ }
+                throw;
+            }
 
             #endregion
 

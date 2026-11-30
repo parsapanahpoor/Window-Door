@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Window.Application.Services.Interfaces;
+using Window.Application.Services.Services;
 using Window.Data.Context;
 using Window.Domain.Entities.Account;
 
@@ -14,7 +15,8 @@ public sealed class SmsLoginService(
     WindowDbContext db,
     ISMSService sms,
     IDataProtectionProvider dataProtection,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ISmsNotificationQueue? notifications = null)
 {
     public const string AuthenticationMethod = "sms";
     private const string NoPassword = "!sms-only";
@@ -147,6 +149,21 @@ public sealed class SmsLoginService(
 
         if (!await TrySaveAsync(cancellationToken))
             return default;
+
+        if (notifications is not null)
+        {
+            var marketId = await db.Market
+                .Where(market => market.UserId == user.Id && !market.IsDelete)
+                .Select(market => market.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (marketId != 0)
+            {
+                await SellerRegistrationNotifier.TryEnqueueAsync(db, notifications, marketId, cancellationToken);
+                if (!await TrySaveAsync(cancellationToken))
+                    return default;
+            }
+        }
 
         await transaction.CommitAsync(cancellationToken);
         return new(user);
