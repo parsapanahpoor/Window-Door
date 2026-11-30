@@ -1,110 +1,64 @@
-﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Window.Application.Extensions;
 using Window.Application.Security;
 using Window.Application.Services.Interfaces;
 using Window.Application.StticTools;
+using Window.Data.Context;
 using Window.Domain.Entities.MarketInfo;
 using Window.Domain.Interfaces;
 using Window.Domain.ViewModels.Seller.PersonalInfo;
-
 namespace Window.Application.Services.Services;
-
-public class SellerPersonalVideoService : ISellerPersonalVideoService
+public class SellerPersonalVideoService(ISellerPersonalVideoRepository repository, WindowDbContext db, ISmsNotificationQueue queue) : ISellerPersonalVideoService
 {
-	#region Ctor
-
-	private readonly ISellerPersonalVideoRepository _sellerPersonalVideoRepository;
-
-    public SellerPersonalVideoService(ISellerPersonalVideoRepository sellerPersonalVideoRepository)
+    public Task<AddOrEditSellerPersonalVideoDTO?> FillAddOrEditSellerPersonalVideoDTO(ulong userId) => repository.FillAddOrEditSellerPersonalVideoDTO(userId);
+    public async Task<bool> EditSellerPersonalVideo(ulong userId, AddOrEditSellerPersonalVideoDTO model, IFormFile? Image)
     {
-        _sellerPersonalVideoRepository = sellerPersonalVideoRepository;
-    }
-
-    #endregion
-
-    #region Seller Side 
-
-    //Fill Add Or Edit Seller Personal Video DTO
-    public async Task<AddOrEditSellerPersonalVideoDTO?> FillAddOrEditSellerPersonalVideoDTO(ulong userId)
-    {
-        return await _sellerPersonalVideoRepository.FillAddOrEditSellerPersonalVideoDTO(userId);
-    }
-
-    //Edit Seller Personal Video
-    public async Task<bool> EditSellerPersonalVideo(ulong userId , AddOrEditSellerPersonalVideoDTO model, IFormFile? Image)
-    {
-        if (model.Id.HasValue)
+        var title = model.Title?.Trim();
+        var attachment = model.AttachmentFileName?.Trim();
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(attachment) || Path.GetFileName(attachment) != attachment) return false;
+        if (Image != null && !Image.IsImage()) return false;
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        if (!await db.Market.AnyAsync(m => m.UserId == userId && !m.IsDelete)) return false;
+        var video = await db.SelersPersonalVideos.FirstOrDefaultAsync(v => v.UserId == userId && !v.IsDelete);
+        if (model.Id.HasValue && (video == null || video.Id != model.Id.Value)) return false;
+        if (video != null && video.Title == title && video.Videos == attachment && Image == null) return true;
+        if (video?.Videos != attachment && !File.Exists(Path.Combine(FilePaths.SellerPersonalVideoAttachmentFilesServerPath, attachment))) return false;
+        var previousImage = video?.BanerImage;
+        string? newImage = null;
+        try
         {
-            var video = await _sellerPersonalVideoRepository.GetSellerPersonalVideoById(model.Id.Value);
-            if (video != null && video.UserId == userId) 
+            if (video == null)
             {
-                video.Title = model.Title;
-
-                #region  Image
-
-                if (Image != null)
-                {
-                    var imageName = Guid.NewGuid() + Path.GetExtension(Image.FileName);
-                    Image.AddImageToServer(imageName, FilePaths.SellerPersonalVideoAttachmentFilesImageServer, 400, 300, FilePaths.SellerPersonalVideoAttachmentFilesImagePathThumbServer);
-
-                    if (!string.IsNullOrEmpty(video.BanerImage))
-                    {
-                        video.BanerImage.DeleteImage(FilePaths.SellerPersonalVideoAttachmentFilesImageServer, FilePaths.SellerPersonalVideoAttachmentFilesImagePathThumbServer);
-                    }
-
-                    video.BanerImage = imageName;
-                }
-
-                #endregion
-
-                #region Attachment File 
-
-                if (!string.IsNullOrEmpty(video.Videos) &&
-                      !string.IsNullOrEmpty(model.AttachmentFileName) &&
-                            model.AttachmentFileName != video.Videos)
-                {
-                    video.Videos.DeleteFile(FilePaths.SellerPersonalVideoAttachmentFilesServerPath);
-                }
-
-                if (string.IsNullOrEmpty(video.Videos) || video.Videos != model.AttachmentFileName)
-                {
-                    video.Videos = model.AttachmentFileName;
-                }
-
-                #endregion
-
-                await _sellerPersonalVideoRepository.UpdateSellerPersonalVideo(video);
-
-                return true;
+                video = new SelersPersonalVideos { UserId = userId, CreateDate = DateTime.Now };
+                db.SelersPersonalVideos.Add(video);
             }
+            if (Image != null)
+            {
+                newImage = Guid.NewGuid() + Path.GetExtension(Image.FileName);
+                Image.AddImageToServer(newImage, FilePaths.SellerPersonalVideoAttachmentFilesImageServer, 400, 300, FilePaths.SellerPersonalVideoAttachmentFilesImagePathThumbServer);
+                video.BanerImage = newImage;
+            }
+            video.Title = title;
+            video.Videos = attachment;
+            await SellerReviewTransition.ApplyAsync(db, queue, userId);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
-        else 
+        catch
         {
-            SelersPersonalVideos video = new SelersPersonalVideos()
-            {
-                Title = model.Title,
-                UserId = userId,
-                Videos = model.AttachmentFileName
-            };
-
-            #region Image
-
-            if (Image != null && Image.IsImage())
-            {
-                var imageName = Guid.NewGuid() + Path.GetExtension(Image.FileName);
-                Image.AddImageToServer(imageName, FilePaths.SellerPersonalVideoAttachmentFilesImageServer, 400, 300, FilePaths.SellerPersonalVideoAttachmentFilesImagePathThumbServer);
-                video.BanerImage = imageName;
-            }
-
-            #endregion
-
-            await _sellerPersonalVideoRepository.AddSellerPersonalVideo(video);
-
-            return true;
+            await transaction.RollbackAsync();
+            if (newImage != null) TryDeleteImage(newImage);
+            throw;
         }
-
-        return false;
+        // Old attachments may be shared by existing records; retain them until separately collected.
+        if (newImage != null && !string.IsNullOrEmpty(previousImage)) TryDeleteImage(previousImage);
+        return true;
     }
-
-    #endregion
+    private static void TryDeleteImage(string name)
+    {
+        try { name.DeleteImage(FilePaths.SellerPersonalVideoAttachmentFilesImageServer, FilePaths.SellerPersonalVideoAttachmentFilesImagePathThumbServer); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
 }

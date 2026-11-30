@@ -172,7 +172,9 @@ builder.Services.AddSingleton(FixtureService.Create<ISender>((name, args) =>
     if (name != nameof(ISender.Send)) throw new NotSupportedException(name);
     return args![0] is AddOrEditSellerChequeInfoQuery
         ? Task.FromResult<SellerChequeInfoSellerSideDTO?>(null)
-        : Task.FromResult(true);
+        : args![0] is Window.Application.CQRS.SellerPanel.SellerChequeInfo.Command.AddOrEditSellerChequeInfo.AddOrEditSellerChqueInfoCommand
+            ? TestCounters.RecordSaveSubmission()
+            : Task.FromResult(true);
 }));
 
 builder.Services.AddSingleton(FixtureService.Create<IStateService>(name => name switch
@@ -192,7 +194,7 @@ builder.Services.AddSingleton(FixtureService.Create<ISellerPersonalVideoService>
         Title = "ویدیوی آزمایشی",
         AttachmentFileName = "fixture.mp4"
     }),
-    nameof(ISellerPersonalVideoService.EditSellerPersonalVideo) => Task.FromResult(true),
+    nameof(ISellerPersonalVideoService.EditSellerPersonalVideo) => TestCounters.RecordSaveSubmission(),
     _ => throw new NotSupportedException(name)
 }));
 
@@ -675,20 +677,20 @@ await page.GotoAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
 await Assertions.Expect(headerStoreStatus.Locator(".seller-store-status-label")).ToHaveTextAsync("ناقص");
 await page.GotoAsync(new Uri(baseUrl, "/Seller/ShopOrder/ManageOrderPage").AbsoluteUri);
 await Assertions.Expect(headerStoreStatus.Locator(".seller-store-status-label")).ToHaveTextAsync("ناقص");
-Require(TestCounters.ReviewTransitions == 0, "view-only navigation does not queue store review");
+Require(TestCounters.SaveSubmissions == 0, "view-only navigation does not queue store review");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "active-edit" });
-var reviewTransitionBaseline = TestCounters.ReviewTransitions;
+var reviewTransitionBaseline = TestCounters.SaveSubmissions;
 await page.GotoAsync(new Uri(baseUrl, "/Seller/SellerPersonalInfo/EditAndCreateVideos").AbsoluteUri);
 await page.Locator("#Title").FillAsync("ویدیوی معرفی جدید");
 await page.Locator("form button[type=submit]").ClickAsync();
-Require(TestCounters.ReviewTransitions == reviewTransitionBaseline + 1, "successful seller video edit queues store review");
+Require(TestCounters.SaveSubmissions == reviewTransitionBaseline + 1, "seller video form submits once to its atomic service");
 
 await page.GotoAsync(new Uri(baseUrl, "/Seller/SellerChequeInfo/AddOrEditSellerChequeInfo").AbsoluteUri);
 await page.Locator("#SellerMaximumDays").FillAsync("300");
 await page.Locator("#CountOfCheque").FillAsync("3");
 await page.Locator("form button[type=submit]").ClickAsync();
-Require(TestCounters.ReviewTransitions == reviewTransitionBaseline + 2, "successful received-cheque policy edit queues store review");
+Require(TestCounters.SaveSubmissions == reviewTransitionBaseline + 2, "received-cheque form submits once to its atomic command");
 
 // Shared seller panel components on legacy list screens.
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "master" });
@@ -779,11 +781,17 @@ public class FixtureService : DispatchProxy
 
 public static class TestCounters
 {
-    public static int ReviewTransitions;
+    public static int SaveSubmissions;
+
+    public static Task<bool> RecordSaveSubmission()
+    {
+        Interlocked.Increment(ref SaveSubmissions);
+        return Task.FromResult(true);
+    }
 
     public static Task RecordReviewTransition()
     {
-        Interlocked.Increment(ref ReviewTransitions);
+        Interlocked.Increment(ref SaveSubmissions);
         return Task.CompletedTask;
     }
 }

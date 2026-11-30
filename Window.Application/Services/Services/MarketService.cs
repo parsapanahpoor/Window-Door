@@ -16,10 +16,12 @@ namespace Window.Application.Services.Services
         #region Ctor
 
         private readonly WindowDbContext _context;
+        private readonly ISmsNotificationQueue? _smsNotifications;
 
-        public MarketService(WindowDbContext context)
+        public MarketService(WindowDbContext context, ISmsNotificationQueue? smsNotifications = null)
         {
             _context = context;
+            _smsNotifications = smsNotifications;
         }
 
         #endregion
@@ -49,6 +51,15 @@ namespace Window.Application.Services.Services
 
                 AddMarketEntities(userId, titleName.Trim());
                 await _context.SaveChangesAsync();
+
+                if (_smsNotifications is not null)
+                {
+                    var market = await _context.Market
+                        .FirstAsync(m => m.UserId == userId && !m.IsDelete);
+                    await SellerRegistrationNotifier.TryEnqueueAsync(_context, _smsNotifications, market.Id);
+                    await _context.SaveChangesAsync();
+                }
+
                 await transaction.CommitAsync();
 
                 return true;
@@ -74,7 +85,7 @@ namespace Window.Application.Services.Services
         public Task<Market?> GetMarketByUserId(ulong userId) =>
             _context.Market.AsNoTracking().FirstOrDefaultAsync(p => !p.IsDelete && p.UserId == userId);
 
-        public void AddMarketEntities(ulong userId, string titleName)
+        public Market AddMarketEntities(ulong userId, string titleName)
         {
             #region Add Market
 
@@ -121,6 +132,8 @@ namespace Window.Application.Services.Services
             }
 
             #endregion
+
+            return market;
         }
 
 

@@ -16,8 +16,11 @@ internal static class RegistrationBrowserChecks
         {
             await using var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = width, Height = 900 } });
             var page = await context.NewPageAsync();
+            page.RequestFailed += (_, request) => Console.WriteLine($"Browser request failed at {width}: {new Uri(request.Url).AbsolutePath} ({request.Failure})");
+            Console.WriteLine($"Browser registration checks starting at {width}px");
             async Task Capture(string name)
             {
+                Console.WriteLine($"Browser capture: {name} at {width}px");
                 await page.EvaluateAsync("document.fonts.ready");
                 if (await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth + 1"))
                     throw new InvalidOperationException($"Horizontal overflow: {name} at {width}");

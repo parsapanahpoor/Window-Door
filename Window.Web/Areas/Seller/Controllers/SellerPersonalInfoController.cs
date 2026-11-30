@@ -365,7 +365,7 @@ public class SellerPersonalInfoController : SellerBaseController
         var res = await _sellerService.AddSellerLinksFromSeller(link);
         if (res == AddSellerLinksResult.Success)
         {
-            await _sellerService.UpdateSellerStateAfterEditPersonalInfo(User.GetUserId());
+
             return JsonResponseStatus.Success();
         }
 
@@ -697,7 +697,7 @@ public class SellerPersonalInfoController : SellerBaseController
             var res = await _sellerPersonalVideoService.EditSellerPersonalVideo(User.GetUserId(), model, Image);
             if (res)
             {
-                await _sellerService.UpdateSellerStateAfterEditPersonalInfo(User.GetUserId());
+
                 TempData[SuccessMessage] = "عملیات باموفقیت انجام شده است.";
                 return RedirectToAction(nameof(PageOfManageSellerInformation));
             }
