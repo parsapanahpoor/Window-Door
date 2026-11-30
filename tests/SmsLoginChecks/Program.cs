@@ -1688,8 +1688,7 @@ try
                 }
             }
             Check(imageInterceptor.Executed, "The outbox interceptor executed for the image scenario");
-            Check(imageThrew || imageResult == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Faild,
-                "The image edit failure is controlled (exception or Faild)");
+            Check(imageThrew, "The injected outbox failure is rethrown per the current contract");
             await using (var imageCheckDb = new WindowDbContext(options))
             {
                 var info = await imageCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.UserId == imageOwner.Id);

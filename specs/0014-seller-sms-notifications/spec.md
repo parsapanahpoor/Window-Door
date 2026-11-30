@@ -309,3 +309,12 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
 - The previous image/thumbnail remain readable, and no new image/thumbnail survives. Removing the
   interceptor and retrying succeeds: the database points at the new image, both files exist, the old
   image is removed only after commit, and one review row per recipient exists.
+
+## Exact image failure contract — 2026-11-30
+- The image test now requires the injected `InvalidOperationException` to be rethrown (the current
+  contract for unexpected errors) while keeping the `Executed` proof, rollback and retry assertions.
+  A separate known-error/Faild scenario is not asserted.
+- The real pre-notification-schema migration test (historical active and waiting stores, applying the
+  registration/review migrations, baseline markers, no historical outbox, confirmation/login/page-view
+  silence, historical-cycle edit, admin decision plus fresh cycle, and a new post-upgrade store) is not
+  implemented yet.

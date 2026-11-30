@@ -256,3 +256,5 @@ After each task append a concise outcome with commit/evidence, tests executed, u
 - Follow-up 2026-11-30: attempted the end-to-end seller image rollback test with isolated temp paths and an injected outbox failure. The service returned without surfacing the injected exception (likely an earlier image-path return), so the test was reverted; the file rollback/retry scenario remains open. Env path overrides and cleanup-on-failure code remain committed.
 
 - Follow-up 2026-11-30: completed the real seller-image rollback/retry test with an isolated temp directory, a 320x240 PNG, and an interceptor Executed flag proving the injection point. Verified previous image retained and new files removed on failure, full DB/state/cycle/outbox rollback, then a successful retry with the new image and one row per recipient. db-only suite exits 0.
+
+- Follow-up 2026-11-30: tightened the image failure assertion to require the rethrown InvalidOperationException (Executed flag retained). The real EF migration test from the pre-notification schema with historical stores remains open.
