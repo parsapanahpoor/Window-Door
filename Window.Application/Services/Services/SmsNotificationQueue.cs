@@ -43,10 +43,10 @@ public sealed class SmsNotificationQueue(
 
         var duplicate = await context.SmsNotificationOutbox
             .AsNoTracking()
-            .AnyAsync(row => row.EventKey == eventKey && row.RecipientMobile == mobile && !row.IsDelete, cancellationToken);
+            .AnyAsync(row => row.EventKey == eventKey && row.RecipientMobile == mobile, cancellationToken);
 
         var pendingDuplicate = context.SmsNotificationOutbox.Local
-            .Any(row => !row.IsDelete && row.EventKey == eventKey && row.RecipientMobile == mobile);
+            .Any(row => row.EventKey == eventKey && row.RecipientMobile == mobile);
 
         if (duplicate || pendingDuplicate)
             return SmsNotificationEnqueueResult.Duplicate;
@@ -183,11 +183,11 @@ public sealed class SmsNotificationQueue(
             {
                 var recipient = await db.Users.AsNoTracking()
                     .Where(user => user.Id == recipientId)
-                    .Select(user => new { user.IsDelete, user.IsBan, user.IsMobileConfirm, user.Mobile, user.IsAdmin })
+                    .Select(user => new { user.IsDelete, user.IsBan, user.IsMobileConfirm, user.Mobile, user.IsAdmin, Excluded = EF.Property<bool>(user, MobileLoginKey.Excluded) })
                     .SingleOrDefaultAsync(cancellationToken);
 
                 var normalized = recipient is null ? null : MobileNumber.Normalize(recipient.Mobile);
-                var ineligible = recipient is null || recipient.IsDelete || recipient.IsBan || !recipient.IsMobileConfirm
+                var ineligible = recipient is null || recipient.IsDelete || recipient.IsBan || recipient.Excluded || !recipient.IsMobileConfirm
                     || normalized != row.RecipientMobile;
 
                 if (!ineligible && row.Kind is SmsNotificationKind.SellerRegisteredAdmin or SmsNotificationKind.SellerReviewRequestedAdmin)
@@ -209,6 +209,23 @@ public sealed class SmsNotificationQueue(
                             .SetProperty(item => item.LastError, "recipient no longer eligible")
                             .SetProperty(item => item.ClaimToken, (Guid?)null)
                             .SetProperty(item => item.LeaseUntilUtc, (DateTimeOffset?)null), cancellationToken);
+                    continue;
+                }
+            }
+
+            if (row.Kind is SmsNotificationKind.SubscriptionExpiringSeller or SmsNotificationKind.SubscriptionExpiredSeller)
+            {
+                var parts = row.EventKey.Split(':');
+                SubscriptionReminder? eligible = null;
+                if (parts.Length == 3 && parts[0] == "SubscriptionReminder" && ulong.TryParse(parts[1], out var marketId))
+                    eligible = await new SubscriptionReminderService(db, this, timeProvider).GetEligibleAsync(marketId, cancellationToken);
+                if (eligible == null || eligible.EventKey != row.EventKey || eligible.Mobile != row.RecipientMobile
+                    || eligible.Kind != row.Kind || eligible.End.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) != row.Token3)
+                {
+                    await db.SmsNotificationOutbox.Where(r => r.Id == row.Id && r.ClaimToken == claimToken && r.Status == SmsNotificationStatus.Sending)
+                        .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Status, SmsNotificationStatus.Skipped)
+                            .SetProperty(r => r.LastError, "subscription reminder is no longer current")
+                            .SetProperty(r => r.ClaimToken, (Guid?)null).SetProperty(r => r.LeaseUntilUtc, (DateTimeOffset?)null), cancellationToken);
                     continue;
                 }
             }

@@ -54,6 +54,7 @@ public class SellerChequeInfoController : SellerBaseController
     [HttpPost , ValidateAntiForgeryToken]
     public async Task<IActionResult> AddOrEditSellerChequeInfo(SellerChequeInfoSellerSideDTO model , CancellationToken cancellation = default)
     {
+        if (!ModelState.IsValid) return View(model);
         var sellerUserId = User.GetUserId();
 
         #region Add Or Edit Seller Cheque Info
@@ -69,7 +70,7 @@ public class SellerChequeInfoController : SellerBaseController
 
         if (res)
         {
-            await _sellerService.UpdateSellerStateAfterEditPersonalInfo(sellerUserId);
+
             TempData[SuccessMessage] = "عملیات باموفقیت انجام شده است.";
             return RedirectToAction("Index" , "Home" , new { area = "Seller" });
         }

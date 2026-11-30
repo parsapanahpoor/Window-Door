@@ -89,6 +89,7 @@ namespace Window.IOC.Container
             services.AddScoped<ISampleService, SampleService>();
             services.AddScoped<IInquiryService, InquryService>();
             services.AddScoped<ISmsNotificationQueue, SmsNotificationQueue>();
+            services.AddScoped<SubscriptionReminderService>();
             services.AddScoped<IViewRenderService, ViewRenderService>();
             services.AddScoped<IEmailSender, EmailSender>();
             services.AddScoped<ISiteSettingService, SiteSettingService>();

@@ -14,6 +14,7 @@ namespace Window.Infra.Data.Migrations
             migrationBuilder.AddColumn<decimal>(
                 name: "RecipientUserId",
                 table: "SmsNotificationOutbox",
+                schema: "dbo",
                 type: "decimal(20,0)",
                 nullable: true);
 
@@ -26,6 +27,7 @@ namespace Window.Infra.Data.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_SmsNotificationOutbox_RecipientUserId",
                 table: "SmsNotificationOutbox",
+                schema: "dbo",
                 column: "RecipientUserId");
         }
 
@@ -34,7 +36,7 @@ namespace Window.Infra.Data.Migrations
         {
             migrationBuilder.DropIndex(
                 name: "IX_SmsNotificationOutbox_RecipientUserId",
-                table: "SmsNotificationOutbox");
+                table: "SmsNotificationOutbox", schema: "dbo");
 
             migrationBuilder.DropColumn(
                 name: "RecipientUserId",

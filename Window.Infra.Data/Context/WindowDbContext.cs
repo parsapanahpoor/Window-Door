@@ -319,7 +319,7 @@ public class WindowDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var smsOutbox = modelBuilder.Entity<SmsNotificationOutbox>();
-        smsOutbox.ToTable("SmsNotificationOutbox");
+        smsOutbox.ToTable("SmsNotificationOutbox", "dbo");
         smsOutbox.HasIndex(row => new { row.RecipientMobile, row.EventKey }).IsUnique();
         smsOutbox.HasIndex(row => new { row.Status, row.NextAttemptAtUtc });
         smsOutbox.Property(row => row.EventKey).HasMaxLength(200).IsRequired();

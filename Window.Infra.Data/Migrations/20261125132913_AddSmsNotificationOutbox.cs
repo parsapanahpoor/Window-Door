@@ -13,6 +13,7 @@ namespace Window.Infra.Data.Migrations
         {
             migrationBuilder.CreateTable(
                 name: "SmsNotificationOutbox",
+                schema: "dbo",
                 columns: table => new
                 {
                     Id = table.Column<decimal>(type: "decimal(20,0)", nullable: false)
@@ -43,12 +44,14 @@ namespace Window.Infra.Data.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_SmsNotificationOutbox_RecipientMobile_EventKey",
                 table: "SmsNotificationOutbox",
+                schema: "dbo",
                 columns: new[] { "RecipientMobile", "EventKey" },
                 unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_SmsNotificationOutbox_Status_NextAttemptAtUtc",
                 table: "SmsNotificationOutbox",
+                schema: "dbo",
                 columns: new[] { "Status", "NextAttemptAtUtc" });
         }
 
@@ -56,7 +59,7 @@ namespace Window.Infra.Data.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(
-                name: "SmsNotificationOutbox");
+                name: "SmsNotificationOutbox", schema: "dbo");
         }
     }
 }

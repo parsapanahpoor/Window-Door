@@ -563,50 +563,23 @@ namespace Window.Application.Services.Services
                 MarketId = market.Id,
             };
 
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             await _context.MarketLinks.AddAsync(addSellerLinksViewModel);
+            await SellerReviewTransition.ApplyAsync(_context, _smsNotifications, links.UserId.Value);
             await _context.SaveChangesAsync();
 
             #endregion
 
+            await transaction.CommitAsync();
             return AddSellerLinksResult.Success;
         }
 
         public async Task UpdateSellerStateAfterEditPersonalInfo(ulong userId)
         {
-            var market = await GetMarket(userId);
-            if (market == null) return;
-
-            // Video and received-cheque edits both pass through this shared transition.
-            var wasWaitingForReview = market.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
-                && market.ReviewCycleId is not null;
-
-            await using var reviewTransaction = await _context.Database.BeginTransactionAsync();
-            try
-            {
-                market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-                if (!wasWaitingForReview)
-                    market.ReviewCycleId = Guid.NewGuid();
-
-                var sellerInfo = await _context.MarketPersonalInfo
-                    .FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete);
-                if (sellerInfo != null)
-                    sellerInfo.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-
-                await _context.SaveChangesAsync();
-
-                if (!wasWaitingForReview && _smsNotifications is not null && market.ReviewCycleId is Guid reviewCycle)
-                {
-                    await SellerReviewNotifier.TryEnqueueAsync(_context, _smsNotifications, market.Id, reviewCycle, market.MarketName);
-                    await _context.SaveChangesAsync();
-                }
-
-                await reviewTransaction.CommitAsync();
-            }
-            catch
-            {
-                try { await reviewTransaction.RollbackAsync(); } catch { /* already rolled back */ }
-                throw;
-            }
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            await SellerReviewTransition.ApplyAsync(_context, _smsNotifications, userId);
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
         public async Task<List<AddSellerLinksViewModel>> GetSellerLinksForShowInAddSellerLinksPage(ulong userId)
         {
@@ -673,6 +646,7 @@ namespace Window.Application.Services.Services
 
             #endregion
 
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             #region Add Work Sample 
 
             MarketWorkSamle marketWorkSample = new MarketWorkSamle
@@ -698,25 +672,9 @@ namespace Window.Application.Services.Services
 
             #endregion
 
-            #region Update Seller State 
-
-            var seller = await _context.MarketPersonalInfo.FirstOrDefaultAsync(p => !p.IsDelete && p.UserId == workSample.UserId);
-
-            seller.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-
-            _context.MarketPersonalInfo.Update(seller);
+            await SellerReviewTransition.ApplyAsync(_context, _smsNotifications, workSample.UserId.Value);
             await _context.SaveChangesAsync();
-
-            #endregion
-
-            #region Update market State 
-
-            market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-
-            _context.Market.Update(market);
-            await _context.SaveChangesAsync();
-
-            #endregion
+            await transaction.CommitAsync();
 
             return AddSellerWorkSampleResult.Success;
         }
@@ -1113,6 +1071,7 @@ namespace Window.Application.Services.Services
 
             #endregion
 
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             #region Add Work Sample 
 
             MarketWorkSamle sellerWorkSample = new MarketWorkSamle
@@ -1128,25 +1087,9 @@ namespace Window.Application.Services.Services
 
             #endregion
 
-            #region Update Seller State 
-
-            var seller = await _context.MarketPersonalInfo.FirstOrDefaultAsync(p => !p.IsDelete && p.UserId == workSample.UserId);
-
-            seller.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-
-            _context.MarketPersonalInfo.Update(seller);
+            await SellerReviewTransition.ApplyAsync(_context, _smsNotifications, workSample.UserId.Value);
             await _context.SaveChangesAsync();
-
-            #endregion
-
-            #region Update Market 
-
-            market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-
-            _context.Market.Update(market);
-            await _context.SaveChangesAsync();
-
-            #endregion
+            await transaction.CommitAsync();
 
             return true;
         }
@@ -1166,6 +1109,7 @@ namespace Window.Application.Services.Services
 
             #region Get Personal Info 
 
+            await using var reviewTransaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             var sellerPersonalInfo = await _context.MarketPersonalInfo.Include(p => p.Market).FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete && !p.Market.IsDelete && p.Market.UserId == userId);
             if (sellerPersonalInfo == null) return UpdateSellerPersonalInfoResul.NotFound;
 
@@ -1223,7 +1167,7 @@ namespace Window.Application.Services.Services
                 sellerPersonalInfo.Market.ReviewCycleId = Guid.NewGuid();
 
             var newImages = new List<string>();
-            await using var reviewTransaction = await _context.Database.BeginTransactionAsync();
+
             try
             {
                 foreach (var replacement in replacements)

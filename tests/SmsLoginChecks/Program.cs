@@ -2019,6 +2019,7 @@ try
         await cleanup.Database.EnsureDeletedAsync();
     }
 
+    await NotificationCompletionChecks.RunAsync(options);
     if (!dbOnly)
         await HttpChecks.RunAsync(options, sender, clock);
     else

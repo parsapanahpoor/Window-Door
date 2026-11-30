@@ -1605,7 +1605,7 @@ namespace Window.Infra.Data.Migrations
 
                     b.HasIndex("Status", "NextAttemptAtUtc");
 
-                    b.ToTable("SmsNotificationOutbox", (string)null);
+                    b.ToTable("SmsNotificationOutbox", "dbo");
                 });
 
             modelBuilder.Entity("Window.Domain.Entities.Product.GlassPricing", b =>

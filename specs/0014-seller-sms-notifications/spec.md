@@ -1,6 +1,6 @@
 # 0014 — Seller SMS notifications
 
-Status: Ready for implementation (design complete; no code or migration in this change)
+Status: Implemented; local acceptance verification and deployment configuration tracked below.
 
 ## Goal
 
@@ -32,7 +32,7 @@ Templates are owner-provided and disabled until configured. No fallback to free 
 | Column | Notes |
 | --- | --- |
 | Id | bigint identity |
-| EventKey | nvarchar(200), unique with RecipientUserId |
+| EventKey | nvarchar(200), unique with normalized RecipientMobile |
 | Kind | enum: SellerRegistered, SellerReviewRequested, SubscriptionExpiring, SubscriptionExpired |
 | RecipientUserId | FK Users, nullable? no — resolved recipients only |
 | TemplateKey | configuration key, e.g. `SellerRegisteredAdmin` |
@@ -45,7 +45,7 @@ Templates are owner-provided and disabled until configured. No fallback to free 
 | LastError | sanitized, no phone/API key |
 | CreatedAtUtc / SentAtUtc | datetimeoffset |
 
-- Unique index `(EventKey, RecipientUserId)` makes enqueue idempotent per recipient.
+- Unique index `(EventKey, RecipientMobile)` makes enqueue idempotent per recipient.
 - Rows are written in the **same transaction** as the business change (store creation / review transition). Recipients are resolved at enqueue time, but status is re-checked before sending.
 - External send happens only after commit, so a provider failure can never fail registration or profile save.
 
@@ -67,7 +67,7 @@ Templates are owner-provided and disabled until configured. No fallback to free 
 ### Scheduler on Plesk
 
 - Hosted `BackgroundService` alone is not reliable (App Pool recycle).
-- Preferred: standalone runner project (console) that calls the same Application dispatcher and reminder logic; Plesk Scheduled Task runs it daily at 08:00 Tehran and the task is idempotent.
+- Preferred: standalone runner project (console) that calls the same Application dispatcher and reminder logic; Plesk Scheduled Task invokes it every minute; daily eligibility starts at 08:00 Tehran and the task is idempotent.
 - Alternative: an authenticated, rate-limited management endpoint guarded by a secret header from private configuration (never in the URL).
 - Catch-up: on startup or the next run, if today's 08:00 passed and today's run has not completed, run it once for the current Tehran date; never replay older missed days.
 - Deployment steps and Plesk prerequisites are a release-stage action, documented but not performed here.
@@ -85,7 +85,7 @@ Use `TimeZoneInfo.FindSystemTimeZoneById` with `Asia/Tehran` and fall back to `I
 | Day 1, 2, 3 after end | Expired/renewal, N days |
 | 3+ days before, day 4+ after | not eligible |
 
-- Effective end = latest valid coverage end (including early renewals/future periods). Old `CurrentAccountCharge` records must not trigger reminders.
+- Effective end = the end of the latest started coverage, extended through adjacent/overlapping future periods. Future periods separated by a gap do not extend current coverage. Old `CurrentAccountCharge` records must not trigger reminders.
 - Evaluate expired (inactive) stores until the reminder window closes; exclude deleted stores, owners who are deleted/banned/invalid, and stores without a valid subscription record.
 - Re-read coverage and owner status immediately before send; skip if renewed or no longer eligible.
 - Reminders never change market/charge state.
@@ -182,7 +182,7 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   standalone runner/scheduler. Template names remain empty and disabled by default; no real SMS was
   sent.
 
-## Registration completion � 2026-11-29
+## Registration completion � 2026-11-29
 - Baseline migration `20261129235233_BaselineSellerRegistrationNotifications` marks pre-existing stores
   with `SellerRegistrationNotifiedAtUtc` so later login/confirmation cannot generate historical events;
   the marker is explicitly not evidence of delivery.
@@ -364,3 +364,12 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   second message, and no SMS is sent inside the request.
 - Not yet covered by tests for this shared method: first/second edit, admin restart, disabled template,
   injected outbox failure and retry, and cross-section cycle reuse with the profile path.
+
+## Completion follow-up — 2026-11-30
+- Cheque writes and video edits own serializable transactions covering their data, shared SellerReviewTransition, cycle and outbox. Controllers no longer save first and transition afterward. Unchanged writes do not reopen review. Links and work samples use the same transition in their transaction.
+- Video image replacement retains the previous image until commit and removes only the newly created image on rollback. Existing video attachments are retained to avoid deleting a file referenced elsewhere. Video image paths can be overridden in isolated tests.
+- SubscriptionReminderService evaluates Tehran calendar days at/after 08:00, ignores obsolete current-charge flags, extends contiguous renewals, and deduplicates per store/date across recipient changes. Dispatch rechecks owner, coverage, date, type and end date before sending.
+- WorkerEnabled defaults false. The web-host command --notifications-once=true provides a separately scheduled one-pass runner; the optional hosted pump runs once per minute while IIS is alive. External scheduler installation and the historical Tehran wall-time convention must be checked before live enablement. See docs/seller-sms-notifications.md.
+- Added real cheque/video save and rollback tests, cross-section cycle reuse, video image rollback/retry, daily idempotency, renewal recheck, expiry/day/year/leap boundaries, pre-08:00 exclusion and standalone runner checks on disposable SQL with disabled live templates.
+- Full SQL/HTTP/Edge checks passed on this Windows system. The previously reported browser timeout has not reproduced here; navigation/capture progress is now printed for future diagnosis. No timeout increase or browser-test removal was used.
+- The pending outbox migrations and model explicitly target dbo. Real upgrade checks passed with this deployment correction. The generated SQL is available under ignored artifacts/migrations/seller-sms-notifications.sql for release review.

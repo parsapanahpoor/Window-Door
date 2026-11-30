@@ -110,10 +110,10 @@ namespace Window.Application.StticTools
         public static readonly string SellerPersonalVideoAttachmentFilesPath = "/content/images/SellerPersonalVideoAttachmentFiles/Files/";
 
         public static readonly string SellerPersonalVideoAttachmentFilesImagePath = "/content/images/SellerPersonalVideoAttachmentFiles/main/";
-        public static readonly string SellerPersonalVideoAttachmentFilesImageServer = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot/content/images/SellerPersonalVideoAttachmentFiles/main/");
+        public static string SellerPersonalVideoAttachmentFilesImageServer => Environment.GetEnvironmentVariable("WINDOW_SELLER_VIDEO_IMAGE_PATH") ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot/content/images/SellerPersonalVideoAttachmentFiles/main/");
 
         public static readonly string SellerPersonalVideoAttachmentFilesImagePathThumb = "/content/images/SellerPersonalVideoAttachmentFiles/thumb/";
-        public static readonly string SellerPersonalVideoAttachmentFilesImagePathThumbServer = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot/content/images/SellerPersonalVideoAttachmentFiles/thumb/");
+        public static string SellerPersonalVideoAttachmentFilesImagePathThumbServer => Environment.GetEnvironmentVariable("WINDOW_SELLER_VIDEO_THUMB_PATH") ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot/content/images/SellerPersonalVideoAttachmentFiles/thumb/");
 
         #endregion
 
