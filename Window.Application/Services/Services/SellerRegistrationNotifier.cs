@@ -36,7 +36,9 @@ public static class SellerRegistrationNotifier
         if (claimed != 1) return false;
 
         var adminRoleIds = await db.UserRoles.AsNoTracking()
-            .Where(assignment => !assignment.IsDelete && assignment.Role.RoleUniqueName == AdminRoleUniqueName)
+            .Where(assignment => !assignment.IsDelete
+                && !assignment.Role.IsDelete
+                && assignment.Role.RoleUniqueName == AdminRoleUniqueName)
             .Select(assignment => assignment.UserId)
             .Distinct()
             .ToListAsync(cancellationToken);

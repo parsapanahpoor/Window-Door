@@ -6,6 +6,7 @@ using Kavenegar.Core.Models;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Window.Application.Security;
@@ -838,6 +839,130 @@ try
             Check(!await verifyRollbackDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey == rollbackEventKey),
                 "No registration row survives the rollback");
         }
+        // Real ActiveUserMobile transaction with an injected outbox-save failure.
+        var interceptor = new FailOutboxSaveInterceptor();
+        var failingOptions = new DbContextOptionsBuilder<WindowDbContext>()
+            .UseSqlServer(connection)
+            .AddInterceptors(interceptor)
+            .Options;
+
+        await using (var setupDb = new WindowDbContext(options))
+        {
+            var owner = CreateUser("09100000705", legacyPassword, confirmed: false);
+            owner.MobileActivationCode = "123456";
+            setupDb.Users.Add(owner);
+            await setupDb.SaveChangesAsync();
+            setupDb.Market.Add(new Window.Domain.Entities.Market.Market
+            {
+                UserId = owner.Id, MarketName = "فروشگاه rollback واقعی", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+            });
+            await setupDb.SaveChangesAsync();
+        }
+
+        await using (var failingDb = new WindowDbContext(failingOptions))
+        {
+            var queue = new SmsNotificationQueue(failingDb, sender, registrationConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            var service = new UserService(new ConfigurationBuilder().Build(), new UserRepository(failingDb),
+                null!, failingDb, null!, null!, sender, new Window.Application.Services.Services.MarketService(failingDb), queue);
+            var activation = new Window.Domain.ViewModels.Site.Account.ActiveMobileByActivationCodeViewModel
+            {
+                Mobile = "09100000705",
+                MobileActiveCode = "123456"
+            };
+            try
+            {
+                await service.ActiveUserMobile(activation);
+                Check(false, "The injected outbox failure must be surfaced");
+            }
+            catch (InvalidOperationException ex) when (ex.Message == "injected outbox failure")
+            {
+            }
+        }
+
+        ulong rollbackRealMarketId;
+        await using (var verifyDb = new WindowDbContext(options))
+        {
+            var user = await verifyDb.Users.AsNoTracking().SingleAsync(item => item.Mobile == "09100000705");
+            var market = await verifyDb.Market.AsNoTracking().SingleAsync(item => item.UserId == user.Id);
+            rollbackRealMarketId = market.Id;
+            Check(!user.IsMobileConfirm, "ActiveUserMobile failure leaves the mobile unconfirmed");
+            Check(market.SellerRegistrationNotifiedAtUtc is null, "The one-time marker rolls back with the outbox failure");
+            Check(!await verifyDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey == $"SellerRegistered:{market.Id}"),
+                "No outbox row survives the injected failure");
+        }
+
+        interceptor.Fail = false;
+        await using (var retryDb = new WindowDbContext(failingOptions))
+        {
+            var queue = new SmsNotificationQueue(retryDb, sender, registrationConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            var service = new UserService(new ConfigurationBuilder().Build(), new UserRepository(retryDb),
+                null!, retryDb, null!, null!, sender, new Window.Application.Services.Services.MarketService(retryDb), queue);
+            var activation = new Window.Domain.ViewModels.Site.Account.ActiveMobileByActivationCodeViewModel
+            {
+                Mobile = "09100000705",
+                MobileActiveCode = "123456"
+            };
+            Check(await service.ActiveUserMobile(activation) == Window.Domain.ViewModels.Site.Account.ActiveMobileByActivationCodeResult.Success,
+                "Retry succeeds after the injected failure is removed");
+        }
+        await using (var verifyRetryDb = new WindowDbContext(options))
+        {
+            var user = await verifyRetryDb.Users.AsNoTracking().SingleAsync(item => item.Mobile == "09100000705");
+            var market = await verifyRetryDb.Market.AsNoTracking().SingleAsync(item => item.Id == rollbackRealMarketId);
+            Check(user.IsMobileConfirm && market.SellerRegistrationNotifiedAtUtc is not null,
+                "The retry confirms the mobile and records the event");
+            var rows = await verifyRetryDb.SmsNotificationOutbox
+                .Where(row => row.EventKey == $"SellerRegistered:{market.Id}").ToListAsync();
+            Check(rows.Count >= 1 && rows.GroupBy(row => row.RecipientMobile).All(group => group.Count() == 1),
+                "The retry creates one row per recipient without duplicates");
+        }
+
+        // Deleted Admin assignments and deleted Admin roles grant no recipient eligibility.
+        await using (var roleDb = new WindowDbContext(options))
+        {
+            var deletedRole = new Role
+            {
+                Title = "Deleted Admin", RoleUniqueName = "Admin", IsDelete = true, CreateDate = DateTime.Now
+            };
+            var deletedRoleUser = CreateUser("09100000706", legacyPassword, confirmed: true);
+            var deletedAssignmentUser = CreateUser("09100000707", legacyPassword, confirmed: true);
+            roleDb.Roles.Add(deletedRole);
+            roleDb.Users.AddRange(deletedRoleUser, deletedAssignmentUser);
+            await roleDb.SaveChangesAsync();
+
+            var activeAdminRole = await roleDb.Roles.SingleAsync(role => role.RoleUniqueName == "Admin" && !role.IsDelete);
+            roleDb.UserRoles.AddRange(
+                new UserRole { UserId = deletedRoleUser.Id, RoleId = deletedRole.Id },
+                new UserRole { UserId = deletedAssignmentUser.Id, RoleId = activeAdminRole.Id, IsDelete = true });
+            await roleDb.SaveChangesAsync();
+
+            var owner = CreateUser("09100000708", legacyPassword, confirmed: true);
+            roleDb.Users.Add(owner);
+            await roleDb.SaveChangesAsync();
+            var market = new Window.Domain.Entities.Market.Market
+            {
+                UserId = owner.Id, MarketName = "فروشگاه نقش حذف‌شده", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+            };
+            roleDb.Market.Add(market);
+            await roleDb.SaveChangesAsync();
+
+            var queue = new SmsNotificationQueue(roleDb, sender, registrationConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            Check(await SellerRegistrationNotifier.TryEnqueueAsync(roleDb, queue, market.Id),
+                "The event is recorded when only ineligible admin shapes exist");
+            await roleDb.SaveChangesAsync();
+            var rows = await roleDb.SmsNotificationOutbox
+                .Where(row => row.EventKey == $"SellerRegistered:{market.Id}").ToListAsync();
+            Check(rows.All(row => row.RecipientMobile != "09100000706" && row.RecipientMobile != "09100000707"),
+                "A deleted Admin role and a deleted Admin assignment are not recipients");
+        }
+
         Console.WriteLine("PASS: seller registration baseline, concurrency, no-admin and rollback checks.");
     }
 
@@ -885,6 +1010,23 @@ sealed class TestClock : TimeProvider
     private DateTimeOffset _now = DateTimeOffset.UtcNow;
     public override DateTimeOffset GetUtcNow() => _now;
     public void Advance(TimeSpan duration) => _now += duration;
+}
+
+sealed class FailOutboxSaveInterceptor : SaveChangesInterceptor
+{
+    public bool Fail { get; set; } = true;
+
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        if (Fail && eventData.Context is not null
+            && eventData.Context.ChangeTracker.Entries<SmsNotificationOutbox>().Any(entry => entry.State == EntityState.Added))
+        {
+            throw new InvalidOperationException("injected outbox failure");
+        }
+
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
 }
 
 sealed class OfflineSms : ISMSService

@@ -183,12 +183,24 @@ public sealed class SmsNotificationQueue(
             {
                 var recipient = await db.Users.AsNoTracking()
                     .Where(user => user.Id == recipientId)
-                    .Select(user => new { user.IsDelete, user.IsBan, user.IsMobileConfirm, user.Mobile })
+                    .Select(user => new { user.IsDelete, user.IsBan, user.IsMobileConfirm, user.Mobile, user.IsAdmin })
                     .SingleOrDefaultAsync(cancellationToken);
 
                 var normalized = recipient is null ? null : MobileNumber.Normalize(recipient.Mobile);
-                if (recipient is null || recipient.IsDelete || recipient.IsBan || !recipient.IsMobileConfirm
-                    || normalized != row.RecipientMobile)
+                var ineligible = recipient is null || recipient.IsDelete || recipient.IsBan || !recipient.IsMobileConfirm
+                    || normalized != row.RecipientMobile;
+
+                if (!ineligible && row.Kind is SmsNotificationKind.SellerRegisteredAdmin or SmsNotificationKind.SellerReviewRequestedAdmin)
+                {
+                    ineligible = !recipient!.IsAdmin && !await db.UserRoles.AsNoTracking()
+                        .AnyAsync(assignment => assignment.UserId == recipientId
+                            && !assignment.IsDelete
+                            && !assignment.Role.IsDelete
+                            && assignment.Role.RoleUniqueName == SellerRegistrationNotifier.AdminRoleUniqueName,
+                            cancellationToken);
+                }
+
+                if (ineligible)
                 {
                     await db.SmsNotificationOutbox
                         .Where(item => item.Id == row.Id && item.ClaimToken == claimToken && item.Status == SmsNotificationStatus.Sending)

@@ -193,3 +193,11 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
 - Tests pass: baseline store generates nothing, two independent writers produce one event and one row
   per normalized mobile, no eligible admin records the event without rows and without regenerating,
   and rollback leaves the mobile unconfirmed with no outbox row.
+
+## Admin role eligibility and real activation rollback — 2026-11-29
+- Recipient selection and the dispatch re-check now require both `UserRole` and `Role` to be
+  non-deleted, or `IsAdmin`. Tests create a user with a deleted Admin role and a user with a deleted
+  Admin assignment; neither receives the registration message.
+- `ActiveUserMobile` is exercised through the real service with a `SaveChangesInterceptor` that throws
+  when an outbox row is added. The failure leaves the mobile unconfirmed, the one-time marker null and
+  no outbox row; the retry succeeds and produces one row per recipient without duplicates.
