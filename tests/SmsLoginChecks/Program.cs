@@ -20,9 +20,18 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Window.Application.Services.Services;
 
-var server = args.FirstOrDefault() ?? @"localhost\MSSQLSERVER2022";
-var dbOnly = args.Skip(1).Any(argument => string.Equals(argument, "db-only", StringComparison.OrdinalIgnoreCase));
+var modeArg = args.Skip(1).FirstOrDefault();
+if (modeArg is not null
+    && !string.Equals(modeArg, "db-only", StringComparison.OrdinalIgnoreCase)
+    && !string.Equals(modeArg, "full", StringComparison.OrdinalIgnoreCase))
+{
+    Console.Error.WriteLine($"Unknown mode '{modeArg}'. Use 'full' or 'db-only'.");
+    Environment.Exit(2);
+}
+
+var dbOnly = string.Equals(modeArg, "db-only", StringComparison.OrdinalIgnoreCase);
 Console.WriteLine(dbOnly ? "MODE: db-only" : "MODE: full");
+var server = args.FirstOrDefault() ?? @"localhost\MSSQLSERVER2022";
 if (server is not (@"localhost\MSSQLSERVER2022" or @"(localdb)\MSSQLLocalDB"))
     throw new ArgumentException("Use a supported local SQL Server instance for these checks.");
 
@@ -1144,6 +1153,129 @@ try
                 Check(savedMarket.ReviewCycleId == firstCycle, "The second edit reuses the open cycle");
                 Check(pathRows.Count == firstPathRows, "The second edit creates no new outbox rows");
             }
+
+            // Scenario 1: no-change submission from the real service path.
+            var noChangeModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+            {
+                NationalCode = 1111111112, CompanyName = "شرکت دوم", Resume = "رزومه",
+                PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = countryId, StateId = stateId, CityId = cityId,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+            };
+            await using (var noChangeDb = new WindowDbContext(options))
+            {
+                var noChangeQueue = new SmsNotificationQueue(noChangeDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var noChangeService = new SellerService(noChangeDb, null!, null!, sender, noChangeQueue);
+                Check(await noChangeService.UpdateSellerPersonalInfoFromSellerPanel(noChangeModel, pathOwner.Id)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "An unchanged profile submission succeeds");
+            }
+            await using (var noChangeCheckDb = new WindowDbContext(options))
+            {
+                var noChangeInfo = await noChangeCheckDb.MarketPersonalInfo.AsNoTracking()
+                    .SingleAsync(item => item.UserId == pathOwner.Id);
+                var noChangeMarket = await noChangeCheckDb.Market.AsNoTracking()
+                    .SingleAsync(item => item.Id == pathMarket.Id);
+                var noChangeRows = await noChangeCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{pathMarket.Id}:")).ToListAsync();
+                Check(noChangeInfo.NationalCode == 1111111112 && noChangeInfo.CompanyName == "شرکت دوم",
+                    "The unchanged submission keeps the saved profile values");
+                Check(noChangeInfo.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                    && noChangeMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
+                    "The unchanged submission keeps both review states");
+                Check(noChangeMarket.ReviewCycleId == firstCycle, "The unchanged submission keeps the review cycle");
+                Check(noChangeRows.Count == firstPathRows, "The unchanged submission creates no outbox rows");
+            }
+
+            // Scenario 2: an injected outbox failure rolls back the real edit; the retry succeeds once.
+            var reviewFailureOwner = CreateUser("09100001003", legacyPassword, confirmed: true);
+            reviewDb.Users.Add(reviewFailureOwner);
+            await reviewDb.SaveChangesAsync();
+            var reviewFailureMarket = new Window.Domain.Entities.Market.Market
+            {
+                UserId = reviewFailureOwner.Id, MarketName = "فروشگاه خطای outbox", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
+            };
+            reviewDb.Market.Add(reviewFailureMarket);
+            await reviewDb.SaveChangesAsync();
+            reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
+            {
+                UserId = reviewFailureOwner.Id, MarketId = reviewFailureMarket.Id, NationalCode = 1333333333,
+                CompanyName = "شرکت خطا", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = countryId, StateId = stateId, CityId = cityId,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount,
+                PhotoOfBusinessLicense = "", PhotoOfNationalCode = "", CompanyLogo = ""
+            });
+            await reviewDb.SaveChangesAsync();
+
+            var reviewFailureInterceptor = new FailOutboxSaveInterceptor();
+            var reviewFailureOptions = new DbContextOptionsBuilder<WindowDbContext>()
+                .UseSqlServer(connection)
+                .AddInterceptors(reviewFailureInterceptor)
+                .Options;
+            var reviewFailureModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+            {
+                NationalCode = 1333333334, CompanyName = "شرکت خطا", Resume = "رزومه",
+                PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = countryId, StateId = stateId, CityId = cityId,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+            };
+
+            await using (var reviewFailingDb = new WindowDbContext(reviewFailureOptions))
+            {
+                var reviewFailingQueue = new SmsNotificationQueue(reviewFailingDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var reviewFailingService = new SellerService(reviewFailingDb, null!, null!, sender, reviewFailingQueue);
+                try
+                {
+                    await reviewFailingService.UpdateSellerPersonalInfoFromSellerPanel(reviewFailureModel, reviewFailureOwner.Id);
+                    Check(false, "The injected outbox failure must be surfaced");
+                }
+                catch (InvalidOperationException ex) when (ex.Message == "injected outbox failure")
+                {
+                }
+            }
+            await using (var reviewFailureCheckDb = new WindowDbContext(options))
+            {
+                var failedInfo = await reviewFailureCheckDb.MarketPersonalInfo.AsNoTracking()
+                    .SingleAsync(item => item.UserId == reviewFailureOwner.Id);
+                var failedMarket = await reviewFailureCheckDb.Market.AsNoTracking()
+                    .SingleAsync(item => item.Id == reviewFailureMarket.Id);
+                var failedRows = await reviewFailureCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{reviewFailureMarket.Id}:")).ToListAsync();
+                Check(failedInfo.NationalCode == 1333333333, "The profile change rolls back after the outbox failure");
+                Check(failedInfo.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
+                    && failedMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount,
+                    "Both review states roll back after the outbox failure");
+                Check(failedMarket.ReviewCycleId is null, "No new review cycle remains after the failure");
+                Check(failedRows.Count == 0, "No review outbox row remains after the failure");
+            }
+
+            reviewFailureInterceptor.Fail = false;
+            await using (var reviewRetryDb = new WindowDbContext(reviewFailureOptions))
+            {
+                var reviewRetryQueue = new SmsNotificationQueue(reviewRetryDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var reviewRetryService = new SellerService(reviewRetryDb, null!, null!, sender, reviewRetryQueue);
+                Check(await reviewRetryService.UpdateSellerPersonalInfoFromSellerPanel(reviewFailureModel, reviewFailureOwner.Id)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "The retry succeeds after the injected failure is removed");
+            }
+            await using (var reviewRetryCheckDb = new WindowDbContext(options))
+            {
+                var retriedMarket = await reviewRetryCheckDb.Market.AsNoTracking()
+                    .SingleAsync(item => item.Id == reviewFailureMarket.Id);
+                var retriedRows = await reviewRetryCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{reviewFailureMarket.Id}:")).ToListAsync();
+                Check(retriedMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                    && retriedMarket.ReviewCycleId is not null,
+                    "The retry stores the review state and cycle");
+                Check(retriedRows.Count >= 1 && retriedRows.GroupBy(row => row.RecipientMobile).All(group => group.Count() == 1),
+                    "The retry creates one review row per recipient without duplicates");
+            }
         }
 
         Console.WriteLine("PASS: seller registration baseline, concurrency, no-admin and rollback checks.");
@@ -1153,7 +1285,9 @@ try
         await HttpChecks.RunAsync(options, sender, clock);
     else
         Console.WriteLine("SKIP: HTTP and browser checks (db-only mode)");
-    Console.WriteLine("PASS: SQL migration, legacy normalization, disputed mobiles, admin and ordinary SMS sign-in, replay, concurrency, cooldown, failures and HTTP flow.");
+    Console.WriteLine(dbOnly
+        ? "PASS: DB/outbox/registration checks (HTTP and browser not run)."
+        : "PASS: SQL migration, legacy normalization, disputed mobiles, admin and ordinary SMS sign-in, replay, concurrency, cooldown, failures and HTTP flow.");
 }
 finally
 {

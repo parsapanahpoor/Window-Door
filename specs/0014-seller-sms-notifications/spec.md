@@ -245,3 +245,14 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   injected outbox failure through `UpdateSellerPersonalInfoFromSellerPanel`, disabled-template review
   dispatch, and the historical-waiting-store migration scenario. The first/second real-edit tests from
   900cf0a remain.
+
+## Real-path no-change and rollback tests — 2026-11-30
+- No-change: after the second real edit, the exact saved values are submitted again through
+  `UpdateSellerPersonalInfoFromSellerPanel`. A fresh DbContext shows the profile, both review states,
+  `ReviewCycleId` and the outbox count unchanged.
+- Injected failure: a `SaveChangesInterceptor` throws while an outbox row is inserted during the real
+  edit. A fresh context shows the profile value, both states, the cycle and outbox rolled back; removing
+  the interceptor and repeating the call succeeds, sets the waiting state/cycle and creates one row per
+  recipient. The file-replacement rollback scenario remains open.
+- Runner: `db-only` prints only DB/outbox/registration success; the final HTTP/browser success line is
+  printed only in full mode. An unknown mode prints a clear error and exits non-zero (exit 2).
