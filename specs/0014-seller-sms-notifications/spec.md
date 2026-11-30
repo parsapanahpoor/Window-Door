@@ -263,3 +263,16 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   previous cycle's rows are preserved and the new cycle has one row per eligible recipient; the
   post-rejection edit creates another new cycle. A second edit in the new cycle is not asserted here.
 - Disabled-template review flow through the real edit remains unimplemented in tests.
+
+## Disabled review template through the real edit — 2026-11-30
+- The fake provider now has an independent `SellerReviewRequestedAdmin-Test` contract (numeric store
+  id plus store name); `SellerRegisteredAdmin-Test` and the OTP `Register` contract are unchanged.
+- With `Enabled=false`, a real profile edit saves, both states move to review, a cycle is created and
+  that cycle's rows are `Disabled`; no SMS is sent during the save. Dispatching with the enabled
+  configuration leaves those rows `Disabled` (the dispatch call may process other pending cycles).
+- After the real admin approval and a new edit with the enabled template, the new cycle's rows are
+  `Pending` and are the only ones dispatched; the old disabled rows stay unsent and the admin receives
+  exactly one additional message. A further edit in the new cycle reuses it without extra rows.
+- `Enabled=true` with an empty template also creates final unsent rows. The earlier global
+  `DispatchAsync == 0` assertion was wrong because the dispatcher also processes other pending cycles;
+  the corrected assertion checks the disabled cycle's rows directly.

@@ -248,3 +248,5 @@ After each task append a concise outcome with commit/evidence, tests executed, u
 - Follow-up 2026-11-30: added real-path tests for no-change submission (profile/states/cycle/outbox unchanged) and injected outbox failure with full rollback plus a successful retry (one row per recipient). db-only output now claims only the checks it ran; unknown modes exit 2 with a clear message. File-replacement rollback remains open.
 
 - Follow-up 2026-11-30: added real admin-decision tests (ChangeMarketStateFromAdminPanel accept and reject) followed by real seller edits; each edit creates a new review cycle while preserving old rows, and new rows are one per recipient. Disabled-template review flow remains untested.
+
+- Follow-up 2026-11-30: completed the disabled review-template scenario with a real edit: disabled rows are final, enabling does not send them, admin approval plus a new enabled edit creates and delivers only the new cycle (one extra admin message), a repeat edit reuses that cycle, and Enabled=true with an empty template also produces unsent rows. Independent SellerReviewRequestedAdmin-Test fake contract added. db-only suite exits 0.

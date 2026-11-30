@@ -1361,6 +1361,213 @@ try
                 Check(postRejectMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
                     "The post-rejection edit returns to review");
             }
+
+            // Disabled review template through the real edit, then a new cycle after enabling.
+            var drOwner = CreateUser("09100001201", legacyPassword, confirmed: true);
+            reviewDb.Users.Add(drOwner);
+            await reviewDb.SaveChangesAsync();
+            var drMarket = new Window.Domain.Entities.Market.Market
+            {
+                UserId = drOwner.Id, MarketName = "فروشگاه قالب غیرفعال بررسی", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
+            };
+            reviewDb.Market.Add(drMarket);
+            await reviewDb.SaveChangesAsync();
+            reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
+            {
+                UserId = drOwner.Id, MarketId = drMarket.Id, NationalCode = 1444444444,
+                CompanyName = "شرکت قالب غیرفعال", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = countryId, StateId = stateId, CityId = cityId,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount,
+                PhotoOfBusinessLicense = "", PhotoOfNationalCode = "", CompanyLogo = ""
+            });
+            await reviewDb.SaveChangesAsync();
+
+            var drDisabledConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["SmsNotifications:SellerReviewRequestedAdmin:Enabled"] = "false",
+                ["SmsNotifications:SellerReviewRequestedAdmin:Template"] = OfflineSms.SellerReviewRequestedTemplate
+            }).Build();
+            var drBaselineMessages = sender.Count("09100000011");
+            await using (var drDb = new WindowDbContext(options))
+            {
+                var drQueue = new SmsNotificationQueue(drDb, sender, drDisabledConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var drService = new SellerService(drDb, null!, null!, sender, drQueue);
+                var drEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    NationalCode = 1444444445, CompanyName = "شرکت قالب غیرفعال", Resume = "رزومه",
+                    PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = countryId, StateId = stateId, CityId = cityId,
+                    SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+                };
+                Check(await drService.UpdateSellerPersonalInfoFromSellerPanel(drEdit, drOwner.Id)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "A real edit saves while the review template is disabled");
+            }
+            Guid? drCycle;
+            int drRowCount;
+            await using (var drCheckDb = new WindowDbContext(options))
+            {
+                var drInfo = await drCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.UserId == drOwner.Id);
+                var drMarketRow = await drCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == drMarket.Id);
+                var drRows = await drCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{drMarket.Id}:")).ToListAsync();
+                drCycle = drMarketRow.ReviewCycleId;
+                drRowCount = drRows.Count;
+                Check(drInfo.NationalCode == 1444444445
+                    && drInfo.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                    && drMarketRow.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
+                    "The disabled-template edit saves the profile and both review states");
+                Check(drCycle is not null && drRows.Count >= 1 && drRows.All(row => row.Status == SmsNotificationStatus.Disabled),
+                    "The disabled-template cycle rows are final and unsent");
+            }
+            Check(sender.Count("09100000011") == drBaselineMessages, "No SMS is sent during the disabled-template save");
+            await using (var drDispatchDb = new WindowDbContext(options))
+            {
+                var drEnabledQueue = new SmsNotificationQueue(drDispatchDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                await drEnabledQueue.DispatchAsync("worker-dr-disabled");
+                var drStillDisabled = await drDispatchDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{drMarket.Id}:")).ToListAsync();
+                Check(drStillDisabled.All(row => row.Status == SmsNotificationStatus.Disabled),
+                    "Enabling the template does not send the old disabled review rows");
+            }
+
+            await using (var drAcceptDb = new WindowDbContext(options))
+            {
+                var drAcceptService = new SellerService(drAcceptDb, null!, null!, sender, null);
+                var drAccept = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount,
+                    ActivationTariff = 0
+                };
+                Check(await drAcceptService.ChangeMarketStateFromAdminPanel(drAccept, drMarket.Id),
+                    "The admin accepts the disabled-template store out of review");
+            }
+            var drMessagesBeforeEnabledCycle = sender.Count("09100000011");
+            await using (var drEnabledCycleDb = new WindowDbContext(options))
+            {
+                var drQueue = new SmsNotificationQueue(drEnabledCycleDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var drService = new SellerService(drEnabledCycleDb, null!, null!, sender, drQueue);
+                var drEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    NationalCode = 1444444446, CompanyName = "شرکت قالب غیرفعال", Resume = "رزومه",
+                    PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = countryId, StateId = stateId, CityId = cityId,
+                    SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+                };
+                Check(await drService.UpdateSellerPersonalInfoFromSellerPanel(drEdit, drOwner.Id)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "A new edit after enabling starts an enabled review cycle");
+            }
+            Guid? drNewCycle;
+            await using (var drNewCycleCheckDb = new WindowDbContext(options))
+            {
+                var drMarketRow = await drNewCycleCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == drMarket.Id);
+                var drNewRows = await drNewCycleCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{drMarket.Id}:")
+                        && row.EventKey != $"SellerReviewRequested:{drMarket.Id}:{drCycle:N}").ToListAsync();
+                drNewCycle = drMarketRow.ReviewCycleId;
+                Check(drNewCycle is not null && drNewCycle != drCycle, "Enabling and editing creates a new review cycle");
+                Check(drNewRows.Count >= 1 && drNewRows.All(row => row.Status == SmsNotificationStatus.Pending),
+                    "The new cycle creates pending rows with the enabled template");
+            }
+            await using (var drSendDb = new WindowDbContext(options))
+            {
+                var drQueue = new SmsNotificationQueue(drSendDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var drSent = await drQueue.DispatchAsync("worker-dr-enabled");
+                Check(drSent >= 1, "Only the new cycle is dispatched after enabling");
+                var drAllRows = await drSendDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{drMarket.Id}:")).ToListAsync();
+                Check(drAllRows.Where(row => row.EventKey != $"SellerReviewRequested:{drMarket.Id}:{drNewCycle:N}")
+                        .All(row => row.Status == SmsNotificationStatus.Disabled),
+                    "Old disabled rows remain unsent after the new cycle is delivered");
+                Check(drAllRows.Where(row => row.EventKey == $"SellerReviewRequested:{drMarket.Id}:{drNewCycle:N}")
+                        .All(row => row.Status == SmsNotificationStatus.Sent),
+                    "The new cycle rows are sent");
+            }
+            Check(sender.Count("09100000011") == drMessagesBeforeEnabledCycle + 1,
+                "The enabled cycle adds exactly one message for the admin compared with the baseline");
+
+            // A further edit in the new cycle reuses it and creates no extra rows.
+            await using (var drRepeatDb = new WindowDbContext(options))
+            {
+                var drQueue = new SmsNotificationQueue(drRepeatDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var drService = new SellerService(drRepeatDb, null!, null!, sender, drQueue);
+                var drEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    NationalCode = 1444444446, CompanyName = "شرکت قالب غیرفعال ۲", Resume = "رزومه",
+                    PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = countryId, StateId = stateId, CityId = cityId,
+                    SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+                };
+                Check(await drService.UpdateSellerPersonalInfoFromSellerPanel(drEdit, drOwner.Id)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "A repeat edit in the new enabled cycle succeeds");
+            }
+            await using (var drRepeatCheckDb = new WindowDbContext(options))
+            {
+                var drMarketRow = await drRepeatCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == drMarket.Id);
+                var drNewRows = await drRepeatCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey == $"SellerReviewRequested:{drMarket.Id}:{drNewCycle:N}").ToListAsync();
+                var drInfo = await drRepeatCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.UserId == drOwner.Id);
+                Check(drInfo.CompanyName == "شرکت قالب غیرفعال ۲", "The repeat edit is stored");
+                Check(drMarketRow.ReviewCycleId == drNewCycle && drNewRows.Count >= 1,
+                    "The repeat edit reuses the new cycle without changing its row count");
+            }
+
+            // Enabled=true with an empty template also produces final unsent rows.
+            var etOwner = CreateUser("09100001202", legacyPassword, confirmed: true);
+            reviewDb.Users.Add(etOwner);
+            await reviewDb.SaveChangesAsync();
+            var etMarket = new Window.Domain.Entities.Market.Market
+            {
+                UserId = etOwner.Id, MarketName = "فروشگاه قالب خالی بررسی", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
+            };
+            reviewDb.Market.Add(etMarket);
+            await reviewDb.SaveChangesAsync();
+            reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
+            {
+                UserId = etOwner.Id, MarketId = etMarket.Id, NationalCode = 1555555555,
+                CompanyName = "شرکت قالب خالی", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = countryId, StateId = stateId, CityId = cityId,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount,
+                PhotoOfBusinessLicense = "", PhotoOfNationalCode = "", CompanyLogo = ""
+            });
+            await reviewDb.SaveChangesAsync();
+            var etEmptyTemplateConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["SmsNotifications:SellerReviewRequestedAdmin:Enabled"] = "true",
+                ["SmsNotifications:SellerReviewRequestedAdmin:Template"] = ""
+            }).Build();
+            await using (var etDb = new WindowDbContext(options))
+            {
+                var etQueue = new SmsNotificationQueue(etDb, sender, etEmptyTemplateConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var etService = new SellerService(etDb, null!, null!, sender, etQueue);
+                var etEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    NationalCode = 1555555556, CompanyName = "شرکت قالب خالی", Resume = "رزومه",
+                    PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = countryId, StateId = stateId, CityId = cityId,
+                    SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+                };
+                Check(await etService.UpdateSellerPersonalInfoFromSellerPanel(etEdit, etOwner.Id)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "An empty template still allows the profile edit to save");
+            }
+            await using (var etCheckDb = new WindowDbContext(options))
+            {
+                var etRows = await etCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{etMarket.Id}:")).ToListAsync();
+                Check(etRows.Count >= 1 && etRows.All(row => row.Status == SmsNotificationStatus.Disabled),
+                    "Enabled with an empty template creates final unsent rows");
+            }
         }
 
         Console.WriteLine("PASS: seller registration baseline, concurrency, no-admin and rollback checks.");
@@ -1437,6 +1644,7 @@ sealed class FailOutboxSaveInterceptor : SaveChangesInterceptor
 sealed class OfflineSms : ISMSService
 {
     public const string SellerRegistrationTemplate = "SellerRegisteredAdmin-Test";
+    public const string SellerReviewRequestedTemplate = "SellerReviewRequestedAdmin-Test";
     private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _messages = new();
     public string? RejectedMobile { get; set; }
     public TaskCompletionSource<bool>? Started { get; set; }
@@ -1459,11 +1667,11 @@ sealed class OfflineSms : ISMSService
             if (token.Length is < 4 or > 6 || !token.All(char.IsAsciiDigit))
                 throw new InvalidOperationException("Unexpected provider payload.");
         }
-        else if (template == SellerRegistrationTemplate)
+        else if (template is SellerRegistrationTemplate or SellerReviewRequestedTemplate)
         {
             // Store id plus store name; independent from the OTP contract.
             if (token.Length is < 1 or > 20 || !token.All(char.IsAsciiDigit) || string.IsNullOrWhiteSpace(token2))
-                throw new InvalidOperationException("Unexpected seller-registration payload.");
+                throw new InvalidOperationException("Unexpected seller notification payload.");
         }
         else
         {
