@@ -260,3 +260,5 @@ After each task append a concise outcome with commit/evidence, tests executed, u
 - Follow-up 2026-11-30: tightened the image failure assertion to require the rethrown InvalidOperationException (Executed flag retained). The real EF migration test from the pre-notification schema with historical stores remains open.
 
 - Follow-up 2026-11-30: real migration upgrade test from 20261123040330_AddInquiryItemRequestKey on a disposable LocalDB, inserting two historical stores in the old schema (required Users columns IsBan/BanForTicket/WalletBalance) then applying the notification migrations. Stores survive, registration/review baselines are set, no historical outbox exists and expected migration ids are recorded. Post-upgrade behaviour tests remain.
+
+- Follow-up 2026-11-30: extended the real migration test with post-upgrade re-confirmation of the historical active store; no registration notification is created. Post-upgrade waiting-store silence, admin decision/new cycle and new-store notification remain open.

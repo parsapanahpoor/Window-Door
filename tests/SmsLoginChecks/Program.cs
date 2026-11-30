@@ -1808,6 +1808,28 @@ try
                 "20261130003506_AddSellerReviewCycle"
             })
                 Check(applied.Contains(expected), $"The migration {expected} is recorded");
+
+            // Post-upgrade: re-confirming a historical store creates no registration notification.
+            var registrationConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["SmsNotifications:SellerRegisteredAdmin:Enabled"] = "true",
+                ["SmsNotifications:SellerRegisteredAdmin:Template"] = OfflineSms.SellerRegistrationTemplate
+            }).Build();
+            var historicalActive = markets.Single(item => item.MarketName == "فروشگاه فعال تاریخی");
+            var postQueue = new SmsNotificationQueue(upgradeCheck, sender, registrationConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, null!);
+            var postMarketService = new Window.Application.Services.Services.MarketService(upgradeCheck, postQueue);
+            var postUserService = new UserService(new ConfigurationBuilder().Build(), new UserRepository(upgradeCheck),
+                null!, upgradeCheck, null!, null!, sender, postMarketService, postQueue);
+            var reconfirm = new Window.Domain.ViewModels.Site.Account.ActiveMobileByActivationCodeViewModel
+            {
+                Mobile = "09100002001",
+                MobileActiveCode = "111111"
+            };
+            await postUserService.ActiveUserMobile(reconfirm);
+            await upgradeCheck.SaveChangesAsync();
+            Check(!await upgradeCheck.SmsNotificationOutbox.AnyAsync(row => row.EventKey == $"SellerRegistered:{historicalActive.Id}"),
+                "Re-confirming a historical store creates no registration notification");
             Console.WriteLine("PASS: real migration upgrade preserves historical stores with baselines and no outbox.");
         }
     }

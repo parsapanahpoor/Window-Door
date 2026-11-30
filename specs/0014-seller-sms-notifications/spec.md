@@ -331,3 +331,11 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   expected migration ids are recorded. The dedicated database is deleted in `finally`.
 - Post-upgrade behaviour (login/confirmation/page-view silence, historical-cycle edit, admin decision,
   new store) is not yet covered.
+
+## Post-upgrade historical re-confirmation — 2026-11-30
+- After the real migration upgrade, calling `ActiveUserMobile` again for the historical active store
+  (with its stored activation code) creates no `SellerRegisteredAdmin` outbox row; the baseline marker
+  suppresses it.
+- Still open: historical waiting-store page view/no-change and edit-in-baseline-cycle silence, admin
+  decision plus a new cycle on the upgraded database, and a brand-new store after upgrade through the
+  real registration/confirmation paths.
