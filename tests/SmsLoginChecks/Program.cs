@@ -1937,6 +1937,79 @@ try
                 Check(newRows.Count == 1 && newRows[0].RecipientMobile == "09100002003",
                     "The new cycle creates exactly one row for the eligible admin");
             }
+
+            // A brand-new store after the upgrade notifies once after mobile confirmation.
+            const string freshMobile = "09100002004";
+            var freshRegistration = new Window.Domain.ViewModels.User.Authentication.RegisterUserViewModel
+            {
+                Mobile = freshMobile, Password = "fresh-pass", RePassword = "fresh-pass",
+                AccountType = Window.Domain.ViewModels.User.Authentication.AccountType.Seller,
+                MarketName = "فروشگاه تازه پس از ارتقا"
+            };
+            Check(await postUserService.RegisterUserAsync(freshRegistration)
+                == Window.Domain.ViewModels.User.Authentication.RegisterUserResponse.Success,
+                "A new seller registers through the real service after the upgrade");
+
+            ulong freshUserId;
+            ulong freshMarketId;
+            string freshActivationCode;
+            await using (var freshBeforeDb = new WindowDbContext(upgradeOptions))
+            {
+                var freshUser = await freshBeforeDb.Users.AsNoTracking().SingleAsync(item => item.Mobile == freshMobile);
+                var freshMarket = await freshBeforeDb.Market.AsNoTracking().SingleAsync(item => item.UserId == freshUser.Id && !item.IsDelete);
+                freshUserId = freshUser.Id;
+                freshMarketId = freshMarket.Id;
+                freshActivationCode = freshUser.MobileActivationCode;
+                Check(!freshUser.IsMobileConfirm, "The new seller is unconfirmed before the code");
+                Check(await freshBeforeDb.MarketUser.AnyAsync(item => item.MarketId == freshMarket.Id && item.UserId == freshUser.Id),
+                    "The new store ownership link exists before confirmation");
+                Check(!await freshBeforeDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey == $"SellerRegistered:{freshMarket.Id}"),
+                    "No registration notification exists before mobile confirmation");
+                Check(!await freshBeforeDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey.StartsWith("SellerRegistered:")
+                        && row.RecipientMobile == "09100002003" && row.EventKey.Contains(freshMarket.Id.ToString())),
+                    "The admin notification stays out of the request before confirmation");
+            }
+
+            var freshConfirm = new Window.Domain.ViewModels.Site.Account.ActiveMobileByActivationCodeViewModel
+            {
+                Mobile = freshMobile,
+                MobileActiveCode = freshActivationCode
+            };
+            Check(await postUserService.ActiveUserMobile(freshConfirm)
+                == Window.Domain.ViewModels.Site.Account.ActiveMobileByActivationCodeResult.Success,
+                "The new seller mobile is confirmed through the real service");
+
+            await using (var freshCheckDb = new WindowDbContext(upgradeOptions))
+            {
+                var freshUser = await freshCheckDb.Users.AsNoTracking().SingleAsync(item => item.Id == freshUserId);
+                var freshMarket = await freshCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == freshMarketId);
+                var rows = await freshCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey == $"SellerRegistered:{freshMarketId}").ToListAsync();
+                Check(freshUser.IsMobileConfirm, "The new seller is confirmed after the code");
+                Check(freshMarket.SellerRegistrationNotifiedAtUtc is not null,
+                    "The one-time registration marker is recorded for the new store");
+                Check(rows.Count == 1 && rows[0].RecipientMobile == "09100002003"
+                    && rows[0].Status == SmsNotificationStatus.Pending,
+                    "Exactly one pending registration row exists for the eligible admin");
+                Check(sender.Count("09100002003") == 0,
+                    "The admin notification is not sent during registration or confirmation");
+            }
+
+            var freshRepeat = new Window.Domain.ViewModels.Site.Account.ActiveMobileByActivationCodeViewModel
+            {
+                Mobile = freshMobile,
+                MobileActiveCode = freshActivationCode
+            };
+            await postUserService.ActiveUserMobile(freshRepeat);
+            await using (var freshRepeatDb = new WindowDbContext(upgradeOptions))
+            {
+                var repeatRows = await freshRepeatDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey == $"SellerRegistered:{freshMarketId}").ToListAsync();
+                Check(repeatRows.Count == 1, "A repeated confirmation creates no second registration row");
+                Check(!await freshRepeatDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey.StartsWith("SellerRegistered:")
+                        && row.EventKey != $"SellerRegistered:{freshMarketId}" && row.RecipientMobile == "09100002003"),
+                    "Historical stores keep no new registration rows");
+            }
             Console.WriteLine("PASS: real migration upgrade preserves historical stores with baselines and no outbox.");
         }
     }

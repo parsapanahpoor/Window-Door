@@ -348,3 +348,10 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   edit starts a new cycle, returns both states to review and creates exactly one row for the one
   eligible admin, under the new cycle key.
 - Not yet covered: a brand-new store registered and confirmed after the upgrade.
+
+## New store after upgrade — 2026-11-30
+- On the migrated disposable database with the existing eligible admin, `RegisterUserAsync` creates an
+  unconfirmed seller account, market and ownership link without a registration notification.
+  `ActiveUserMobile` confirms the number, records the one-time marker and creates exactly one pending
+  `SellerRegistered:{marketId}` row for the admin without sending it in the request. Repeating the
+  confirmation creates no second row, and historical stores gain none.
