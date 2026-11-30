@@ -297,3 +297,15 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   processing) before the outbox save, but it was not diagnosed.
 - The test-side changes were reverted to keep the suite green; the environment override and
   failure-cleanup code from 6f12f96 remain. The file rollback/retry scenario is still open.
+
+## Real image rollback and retry — 2026-11-30
+- The test uses an isolated temporary image/thumbnail directory (environment paths set before FilePaths
+  is first used; previous values restored and the folder removed in finally) and a conventional 320x240
+  PNG generated at runtime.
+- A baseline call with the interceptor off proves the image passes the real upload path. The failure
+  call uses a `FailOutboxSaveInterceptor` with an `Executed` flag: the interceptor provably ran, the
+  unexpected exception is surfaced (or `Faild` if the contract changes to handle it), and the fresh
+  database shows the previous image name, unchanged values/states, no cycle and no outbox row.
+- The previous image/thumbnail remain readable, and no new image/thumbnail survives. Removing the
+  interceptor and retrying succeeds: the database points at the new image, both files exist, the old
+  image is removed only after commit, and one review row per recipient exists.

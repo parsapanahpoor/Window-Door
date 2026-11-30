@@ -1,3 +1,7 @@
+using Microsoft.AspNetCore.Http;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Png;
+using SixLabors.ImageSharp.PixelFormats;
 using System.Collections.Concurrent;
 using CRM.Data.Repository;
 using Microsoft.Extensions.Configuration;
@@ -31,6 +35,16 @@ if (modeArg is not null
 
 var dbOnly = string.Equals(modeArg, "db-only", StringComparison.OrdinalIgnoreCase);
 Console.WriteLine(dbOnly ? "MODE: db-only" : "MODE: full");
+
+var sellerFilesRoot = Path.Combine(Path.GetTempPath(), "panjerehyab-seller-files-" + Guid.NewGuid().ToString("N"));
+var sellerMainPath = Path.Combine(sellerFilesRoot, "main") + Path.DirectorySeparatorChar;
+var sellerThumbPath = Path.Combine(sellerFilesRoot, "thumb") + Path.DirectorySeparatorChar;
+var previousSellerMain = Environment.GetEnvironmentVariable("WINDOW_SELLER_INFO_PATH");
+var previousSellerThumb = Environment.GetEnvironmentVariable("WINDOW_SELLER_INFO_THUMB_PATH");
+Directory.CreateDirectory(sellerMainPath);
+Directory.CreateDirectory(sellerThumbPath);
+Environment.SetEnvironmentVariable("WINDOW_SELLER_INFO_PATH", sellerMainPath);
+Environment.SetEnvironmentVariable("WINDOW_SELLER_INFO_THUMB_PATH", sellerThumbPath);
 var server = args.FirstOrDefault() ?? @"localhost\MSSQLSERVER2022";
 if (server is not (@"localhost\MSSQLSERVER2022" or @"(localdb)\MSSQLLocalDB"))
     throw new ArgumentException("Use a supported local SQL Server instance for these checks.");
@@ -1568,6 +1582,174 @@ try
                 Check(etRows.Count >= 1 && etRows.All(row => row.Status == SmsNotificationStatus.Disabled),
                     "Enabled with an empty template creates final unsent rows");
             }
+
+            // Image rollback and retry on the real profile edit.
+            byte[] imageBytes;
+            using (var image = new Image<Rgba32>(320, 240))
+            using (var imageStream = new MemoryStream())
+            {
+                image.Save(imageStream, new PngEncoder());
+                imageBytes = imageStream.ToArray();
+            }
+
+            IFormFile ProfileImage(string name) => new FormFile(new MemoryStream(imageBytes), 0, imageBytes.Length, "file", name)
+            {
+                Headers = new HeaderDictionary(),
+                ContentType = "image/png"
+            };
+
+            async Task CreateImageStoreAsync(ulong userId, ulong marketId, string previousLogo)
+            {
+                File.WriteAllBytes(Path.Combine(sellerMainPath, previousLogo), imageBytes);
+                File.WriteAllBytes(Path.Combine(sellerThumbPath, previousLogo), imageBytes);
+                await using var db = new WindowDbContext(options);
+                db.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
+                {
+                    UserId = userId, MarketId = marketId, NationalCode = 1777777777,
+                    CompanyName = "شرکت تصویر", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                    CountryId = 1, StateId = 2, CityId = 3,
+                    SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                    MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount,
+                    CompanyLogo = previousLogo, PhotoOfBusinessLicense = "", PhotoOfNationalCode = ""
+                });
+                await db.SaveChangesAsync();
+            }
+
+            // The same image must pass the real upload path when the interceptor is off.
+            var imageBaselineOwner = CreateUser("09100001301", legacyPassword, confirmed: true);
+            reviewDb.Users.Add(imageBaselineOwner);
+            await reviewDb.SaveChangesAsync();
+            var imageBaselineMarket = new Window.Domain.Entities.Market.Market
+            {
+                UserId = imageBaselineOwner.Id, MarketName = "فروشگاه تصویر پایه", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
+            };
+            reviewDb.Market.Add(imageBaselineMarket);
+            await reviewDb.SaveChangesAsync();
+            await CreateImageStoreAsync(imageBaselineOwner.Id, imageBaselineMarket.Id, "image-base-old.png");
+            await using (var imageBaselineDb = new WindowDbContext(options))
+            {
+                var imageBaselineQueue = new SmsNotificationQueue(imageBaselineDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var service = new SellerService(imageBaselineDb, null!, null!, sender, imageBaselineQueue);
+                var model = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    NationalCode = 1777777777, CompanyName = "شرکت تصویر", Resume = "رزومه",
+                    PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = 1, StateId = 2, CityId = 3,
+                    SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                    ImageCompanyLogo = ProfileImage("image-base-new.png")
+                };
+                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(model, imageBaselineOwner.Id)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "A conventional 320x240 image passes the real upload path");
+            }
+
+            // Failure scenario with a fresh image store.
+            var imageOwner = CreateUser("09100001302", legacyPassword, confirmed: true);
+            reviewDb.Users.Add(imageOwner);
+            await reviewDb.SaveChangesAsync();
+            var imageMarket = new Window.Domain.Entities.Market.Market
+            {
+                UserId = imageOwner.Id, MarketName = "فروشگاه تصویر خطا", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
+            };
+            reviewDb.Market.Add(imageMarket);
+            await reviewDb.SaveChangesAsync();
+            await CreateImageStoreAsync(imageOwner.Id, imageMarket.Id, "image-old.png");
+
+            var imageInterceptor = new FailOutboxSaveInterceptor();
+            var imageOptions = new DbContextOptionsBuilder<WindowDbContext>()
+                .UseSqlServer(connection)
+                .AddInterceptors(imageInterceptor)
+                .Options;
+            var failingImageModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+            {
+                NationalCode = 1777777778, CompanyName = "شرکت تصویر", Resume = "رزومه",
+                PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = 1, StateId = 2, CityId = 3,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                ImageCompanyLogo = ProfileImage("image-new.png")
+            };
+            Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul? imageResult = null;
+            var imageThrew = false;
+            await using (var imageFailingDb = new WindowDbContext(imageOptions))
+            {
+                var imageFailingQueue = new SmsNotificationQueue(imageFailingDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var service = new SellerService(imageFailingDb, null!, null!, sender, imageFailingQueue);
+                try
+                {
+                    imageResult = await service.UpdateSellerPersonalInfoFromSellerPanel(failingImageModel, imageOwner.Id);
+                }
+                catch (InvalidOperationException ex) when (ex.Message == "injected outbox failure")
+                {
+                    imageThrew = true;
+                }
+            }
+            Check(imageInterceptor.Executed, "The outbox interceptor executed for the image scenario");
+            Check(imageThrew || imageResult == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Faild,
+                "The image edit failure is controlled (exception or Faild)");
+            await using (var imageCheckDb = new WindowDbContext(options))
+            {
+                var info = await imageCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.UserId == imageOwner.Id);
+                var imageFailingMarket = await imageCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == imageMarket.Id);
+                var rows = await imageCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{imageMarket.Id}:")).ToListAsync();
+                Check(info.NationalCode == 1777777777 && info.CompanyLogo == "image-old.png",
+                    "The failed image edit keeps the previous profile value and image name");
+                Check(info.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
+                    && imageFailingMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
+                    && imageFailingMarket.ReviewCycleId is null && rows.Count == 0,
+                    "The failed image edit rolls back states, cycle and outbox");
+            }
+            Check(File.Exists(Path.Combine(sellerMainPath, "image-old.png"))
+                && new FileInfo(Path.Combine(sellerMainPath, "image-old.png")).Length > 0
+                && File.Exists(Path.Combine(sellerThumbPath, "image-old.png")),
+                "The previous image and thumbnail remain readable after the failure");
+            Check(!File.Exists(Path.Combine(sellerMainPath, "image-new.png"))
+                && !File.Exists(Path.Combine(sellerThumbPath, "image-new.png")),
+                "The failed attempt leaves no new image or thumbnail");
+            Check(Directory.GetFiles(sellerMainPath).Select(Path.GetFileName).All(name => name is not "image-new.png")
+                && Directory.GetFiles(sellerThumbPath).Select(Path.GetFileName).All(name => name is not "image-new.png"),
+                "No residual new image exists in either directory");
+
+            imageInterceptor.Fail = false;
+            var retryImageModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+            {
+                NationalCode = 1777777778, CompanyName = "شرکت تصویر", Resume = "رزومه",
+                PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = 1, StateId = 2, CityId = 3,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                ImageCompanyLogo = ProfileImage("image-new.png")
+            };
+            await using (var imageRetryDb = new WindowDbContext(imageOptions))
+            {
+                var imageRetryQueue = new SmsNotificationQueue(imageRetryDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var service = new SellerService(imageRetryDb, null!, null!, sender, imageRetryQueue);
+                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(retryImageModel, imageOwner.Id)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "The image retry succeeds with the interceptor off");
+            }
+            await using (var imageRetryCheckDb = new WindowDbContext(options))
+            {
+                var info = await imageRetryCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.UserId == imageOwner.Id);
+                var imageRetryMarket = await imageRetryCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == imageMarket.Id);
+                var rows = await imageRetryCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{imageMarket.Id}:")).ToListAsync();
+                Check(info.CompanyLogo is not null && info.CompanyLogo != "image-old.png" && info.NationalCode == 1777777778,
+                    "The retry stores the new image name and profile value");
+                Check(File.Exists(Path.Combine(sellerMainPath, info.CompanyLogo!))
+                    && File.Exists(Path.Combine(sellerThumbPath, info.CompanyLogo!))
+                    && new FileInfo(Path.Combine(sellerMainPath, info.CompanyLogo!)).Length > 0,
+                    "The new image and thumbnail exist after the retry");
+                Check(!File.Exists(Path.Combine(sellerMainPath, "image-old.png"))
+                    && !File.Exists(Path.Combine(sellerThumbPath, "image-old.png")),
+                    "The previous image is removed only after the successful commit");
+                Check(imageRetryMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                    && rows.Count >= 1 && rows.GroupBy(row => row.RecipientMobile).All(group => group.Count() == 1),
+                    "The retry creates one review row per recipient");
+            }
         }
 
         Console.WriteLine("PASS: seller registration baseline, concurrency, no-admin and rollback checks.");
@@ -1584,6 +1766,16 @@ try
 finally
 {
     await fixture.Database.EnsureDeletedAsync();
+    Environment.SetEnvironmentVariable("WINDOW_SELLER_INFO_PATH", previousSellerMain);
+    Environment.SetEnvironmentVariable("WINDOW_SELLER_INFO_THUMB_PATH", previousSellerThumb);
+    try
+    {
+        if (Directory.Exists(sellerFilesRoot))
+            Directory.Delete(sellerFilesRoot, recursive: true);
+    }
+    catch
+    {
+    }
 }
 
 Task<SmsLoginSendResult> Send(string mobile, Guid? previous = null) =>
@@ -1627,6 +1819,7 @@ sealed class TestClock : TimeProvider
 sealed class FailOutboxSaveInterceptor : SaveChangesInterceptor
 {
     public bool Fail { get; set; } = true;
+    public bool Executed { get; set; }
 
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
@@ -1634,6 +1827,7 @@ sealed class FailOutboxSaveInterceptor : SaveChangesInterceptor
         if (Fail && eventData.Context is not null
             && eventData.Context.ChangeTracker.Entries<SmsNotificationOutbox>().Any(entry => entry.State == EntityState.Added))
         {
+            Executed = true;
             throw new InvalidOperationException("injected outbox failure");
         }
 
