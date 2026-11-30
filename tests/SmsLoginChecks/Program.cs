@@ -1754,6 +1754,69 @@ try
         Console.WriteLine("PASS: seller registration baseline, concurrency, no-admin and rollback checks.");
     }
 
+    // Real migration upgrade from the schema before the SMS-notification changes.
+    var upgradeConnection = new SqlConnectionStringBuilder
+    {
+        DataSource = server,
+        InitialCatalog = "Panjerehyab_UpgradeTest_" + Guid.NewGuid().ToString("N"),
+        IntegratedSecurity = true,
+        TrustServerCertificate = true
+    }.ConnectionString;
+    var upgradeOptions = new DbContextOptionsBuilder<WindowDbContext>().UseSqlServer(upgradeConnection).Options;
+    try
+    {
+        await using (var upgradeDb = new WindowDbContext(upgradeOptions))
+        {
+            var migrator = upgradeDb.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261123040330_AddInquiryItemRequestKey");
+
+            await upgradeDb.Database.ExecuteSqlRawAsync("""
+                INSERT INTO [Users] ([Mobile],[Username],[Password],[EmailActivationCode],[CreateDate],[IsAdmin],[IsDelete],[IsBan],[BanForTicket],[WalletBalance],[IsMobileConfirm],[MobileActivationCode])
+                VALUES (N'09100002001', N'09100002001', N'x', N'upgrade-1', SYSUTCDATETIME(), 0, 0, 0, 0, 0, 1, N'111111'),
+                       (N'09100002002', N'09100002002', N'x', N'upgrade-2', SYSUTCDATETIME(), 0, 0, 0, 0, 0, 1, N'222222');
+                DECLARE @u1 DECIMAL(20,0) = (SELECT [Id] FROM [Users] WHERE [Mobile] = N'09100002001');
+                DECLARE @u2 DECIMAL(20,0) = (SELECT [Id] FROM [Users] WHERE [Mobile] = N'09100002002');
+                INSERT INTO [Market] ([UserId],[MarketName],[MarketPersonalsInfoState],[ActivationTariff],[CreateDate],[IsDelete])
+                VALUES (@u1, N'فروشگاه فعال تاریخی', 4, 0, SYSUTCDATETIME(), 0),
+                       (@u2, N'فروشگاه در انتظار تاریخی', 2, 0, SYSUTCDATETIME(), 0);
+                DECLARE @m1 DECIMAL(20,0) = (SELECT [Id] FROM [Market] WHERE [UserId] = @u1);
+                DECLARE @m2 DECIMAL(20,0) = (SELECT [Id] FROM [Market] WHERE [UserId] = @u2);
+                INSERT INTO [MarketPersonalInfo] ([UserId],[MarketId],[NationalCode],[CompanyName],[Resume],[PeriodTimesOfWork],[WorkAddress],[SellerType],[MarketPersonalsInfoState],[IsDelete],[CreateDate],[PhotoOfBusinessLicense],[PhotoOfNationalCode],[CompanyLogo])
+                VALUES (@u1, @m1, 1234567890, N'شرکت تاریخی فعال', N'رزومه', N'8-16', N'آدرس', 0, 4, 0, SYSUTCDATETIME(), N'', N'', N''),
+                       (@u2, @m2, 1234567891, N'شرکت تاریخی در انتظار', N'رزومه', N'8-16', N'آدرس', 0, 2, 0, SYSUTCDATETIME(), N'', N'', N'');
+                """);
+
+            await migrator.MigrateAsync();
+
+            await using var upgradeCheck = new WindowDbContext(upgradeOptions);
+            var markets = await upgradeCheck.Market.AsNoTracking()
+                .Where(item => !item.IsDelete && (item.MarketName == "فروشگاه فعال تاریخی" || item.MarketName == "فروشگاه در انتظار تاریخی"))
+                .ToListAsync();
+            Check(markets.Count == 2, "The historical stores survive the notification migrations");
+            Check(markets.All(item => item.SellerRegistrationNotifiedAtUtc is not null),
+                "The registration baseline marker is applied to historical stores");
+            Check(markets.All(item => item.ReviewCycleId is not null),
+                "The review-cycle baseline is applied to historical stores");
+            Check(!await upgradeCheck.SmsNotificationOutbox.AnyAsync(), "No historical outbox row is created by the migration");
+            var applied = await upgradeCheck.Database
+                .SqlQueryRaw<string>("SELECT [MigrationId] AS [Value] FROM [__EFMigrationsHistory]").ToListAsync();
+            foreach (var expected in new[]
+            {
+                "20261125132913_AddSmsNotificationOutbox",
+                "20261129123509_AddSellerRegistrationNotificationState",
+                "20261129235233_BaselineSellerRegistrationNotifications",
+                "20261130003506_AddSellerReviewCycle"
+            })
+                Check(applied.Contains(expected), $"The migration {expected} is recorded");
+            Console.WriteLine("PASS: real migration upgrade preserves historical stores with baselines and no outbox.");
+        }
+    }
+    finally
+    {
+        await using var cleanup = new WindowDbContext(upgradeOptions);
+        await cleanup.Database.EnsureDeletedAsync();
+    }
+
     if (!dbOnly)
         await HttpChecks.RunAsync(options, sender, clock);
     else

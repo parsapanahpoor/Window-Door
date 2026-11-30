@@ -318,3 +318,16 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   registration/review migrations, baseline markers, no historical outbox, confirmation/login/page-view
   silence, historical-cycle edit, admin decision plus fresh cycle, and a new post-upgrade store) is not
   implemented yet.
+
+## Real migration upgrade test — 2026-11-30
+- Start point: `20261123040330_AddInquiryItemRequestKey`, the last migration before
+  `20261125132913_AddSmsNotificationOutbox` (verified from the migration folder, not guessed).
+- A disposable LocalDB database is created and migrated to that version with `IMigrator` (not
+  EnsureCreated). Two owners, two stores (active and waiting for review) and their profile rows are
+  inserted through SQL matching the old schema; `IsBan`, `BanForTicket` and `WalletBalance` are required
+  columns at that version.
+- The remaining migrations are applied through EF. Assertions pass: both stores and names survive, the
+  registration marker and review-cycle baseline are set, no historical outbox row exists, and the four
+  expected migration ids are recorded. The dedicated database is deleted in `finally`.
+- Post-upgrade behaviour (login/confirmation/page-view silence, historical-cycle edit, admin decision,
+  new store) is not yet covered.

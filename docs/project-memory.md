@@ -258,3 +258,5 @@ After each task append a concise outcome with commit/evidence, tests executed, u
 - Follow-up 2026-11-30: completed the real seller-image rollback/retry test with an isolated temp directory, a 320x240 PNG, and an interceptor Executed flag proving the injection point. Verified previous image retained and new files removed on failure, full DB/state/cycle/outbox rollback, then a successful retry with the new image and one row per recipient. db-only suite exits 0.
 
 - Follow-up 2026-11-30: tightened the image failure assertion to require the rethrown InvalidOperationException (Executed flag retained). The real EF migration test from the pre-notification schema with historical stores remains open.
+
+- Follow-up 2026-11-30: real migration upgrade test from 20261123040330_AddInquiryItemRequestKey on a disposable LocalDB, inserting two historical stores in the old schema (required Users columns IsBan/BanForTicket/WalletBalance) then applying the notification migrations. Stores survive, registration/review baselines are set, no historical outbox exists and expected migration ids are recorded. Post-upgrade behaviour tests remain.
