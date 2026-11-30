@@ -1830,6 +1830,113 @@ try
             await upgradeCheck.SaveChangesAsync();
             Check(!await upgradeCheck.SmsNotificationOutbox.AnyAsync(row => row.EventKey == $"SellerRegistered:{historicalActive.Id}"),
                 "Re-confirming a historical store creates no registration notification");
+
+            // Historical waiting store: no-change/edit in the baseline cycle, admin accept, then a new cycle.
+            var historicalWaiting = markets.Single(item => item.MarketName == "فروشگاه در انتظار تاریخی");
+            await upgradeCheck.Database.ExecuteSqlRawAsync($"""
+                INSERT INTO [States] ([Title],[UniqueName],[ParentId],[CreateDate],[IsDelete]) VALUES (N'Iran', N'upg-country', NULL, SYSUTCDATETIME(), 0);
+                DECLARE @co DECIMAL(20,0) = SCOPE_IDENTITY();
+                INSERT INTO [States] ([Title],[UniqueName],[ParentId],[CreateDate],[IsDelete]) VALUES (N'Upg State', N'upg-state', @co, SYSUTCDATETIME(), 0);
+                DECLARE @st DECIMAL(20,0) = SCOPE_IDENTITY();
+                INSERT INTO [States] ([Title],[UniqueName],[ParentId],[CreateDate],[IsDelete]) VALUES (N'Upg City', N'upg-city', @st, SYSUTCDATETIME(), 0);
+                DECLARE @ci DECIMAL(20,0) = SCOPE_IDENTITY();
+                UPDATE [MarketPersonalInfo] SET [CountryId] = @co, [StateId] = @st, [CityId] = @ci WHERE [UserId] = {historicalWaiting.UserId};
+                INSERT INTO [Users] ([Mobile],[Username],[Password],[EmailActivationCode],[CreateDate],[IsAdmin],[IsDelete],[IsBan],[BanForTicket],[WalletBalance],[IsMobileConfirm],[MobileActivationCode])
+                VALUES (N'09100002003', N'09100002003', N'x', N'upgrade-admin', SYSUTCDATETIME(), 1, 0, 0, 0, 0, 1, N'333333');
+                """);
+            var upgradeLocations = await upgradeCheck.States.AsNoTracking()
+                .Where(item => item.UniqueName.StartsWith("upg-")).ToListAsync();
+            var upgCountry = upgradeLocations.Single(item => item.UniqueName == "upg-country");
+            var upgState = upgradeLocations.Single(item => item.UniqueName == "upg-state");
+            var upgCity = upgradeLocations.Single(item => item.UniqueName == "upg-city");
+            var upgBaselineCycle = historicalWaiting.ReviewCycleId;
+            var upgReviewConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["SmsNotifications:SellerReviewRequestedAdmin:Enabled"] = "true",
+                ["SmsNotifications:SellerReviewRequestedAdmin:Template"] = OfflineSms.SellerReviewRequestedTemplate
+            }).Build();
+            var upgQueue = new SmsNotificationQueue(upgradeCheck, sender, upgReviewConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, null!);
+
+            Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel UpgModel(int nationalCode, string company) => new()
+            {
+                NationalCode = nationalCode, CompanyName = company, Resume = "رزومه",
+                PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = upgCountry.Id, StateId = upgState.Id, CityId = upgCity.Id,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+            };
+
+            await using (var upgNoChangeDb = new WindowDbContext(upgradeOptions))
+            {
+                var service = new SellerService(upgNoChangeDb, null!, null!, sender,
+                    new SmsNotificationQueue(upgNoChangeDb, sender, upgReviewConfig, clock,
+                        NullLogger<SmsNotificationQueue>.Instance, null!));
+                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(UpgModel(1234567891, "شرکت تاریخی در انتظار"), historicalWaiting.UserId)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "A no-change save on the historical waiting store succeeds");
+            }
+            await using (var upgNoChangeCheckDb = new WindowDbContext(upgradeOptions))
+            {
+                var market = await upgNoChangeCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == historicalWaiting.Id);
+                var rows = await upgNoChangeCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{historicalWaiting.Id}:")).ToListAsync();
+                Check(market.ReviewCycleId == upgBaselineCycle && rows.Count == 0
+                    && market.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
+                    "The no-change save keeps the historical state, cycle and zero messages");
+            }
+
+            await using (var upgEditDb = new WindowDbContext(upgradeOptions))
+            {
+                var service = new SellerService(upgEditDb, null!, null!, sender,
+                    new SmsNotificationQueue(upgEditDb, sender, upgReviewConfig, clock,
+                        NullLogger<SmsNotificationQueue>.Instance, null!));
+                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(UpgModel(1234567892, "شرکت تاریخی در انتظار"), historicalWaiting.UserId)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "A real edit in the historical baseline cycle succeeds");
+            }
+            await using (var upgEditCheckDb = new WindowDbContext(upgradeOptions))
+            {
+                var market = await upgEditCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == historicalWaiting.Id);
+                var rows = await upgEditCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{historicalWaiting.Id}:")).ToListAsync();
+                Check(market.ReviewCycleId == upgBaselineCycle && rows.Count == 0,
+                    "The historical baseline cycle edit creates no new cycle or message");
+            }
+
+            await using (var upgAcceptDb = new WindowDbContext(upgradeOptions))
+            {
+                var service = new SellerService(upgAcceptDb, null!, null!, sender, null);
+                var accept = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount,
+                    ActivationTariff = 0
+                };
+                Check(await service.ChangeMarketStateFromAdminPanel(accept, historicalWaiting.Id),
+                    "The admin accepts the historical waiting store");
+            }
+            await using (var upgNewCycleDb = new WindowDbContext(upgradeOptions))
+            {
+                var service = new SellerService(upgNewCycleDb, null!, null!, sender,
+                    new SmsNotificationQueue(upgNewCycleDb, sender, upgReviewConfig, clock,
+                        NullLogger<SmsNotificationQueue>.Instance, null!));
+                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(UpgModel(1234567893, "شرکت تاریخی در انتظار"), historicalWaiting.UserId)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "A real edit after admin approval starts a new cycle");
+            }
+            await using (var upgNewCycleCheckDb = new WindowDbContext(upgradeOptions))
+            {
+                var market = await upgNewCycleCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == historicalWaiting.Id);
+                var info = await upgNewCycleCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.UserId == historicalWaiting.UserId);
+                var rows = await upgNewCycleCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{historicalWaiting.Id}:")).ToListAsync();
+                var newRows = rows.Where(row => row.EventKey != $"SellerReviewRequested:{historicalWaiting.Id}:{upgBaselineCycle:N}").ToList();
+                Check(market.ReviewCycleId is not null && market.ReviewCycleId != upgBaselineCycle
+                    && info.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                    && market.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
+                    "The post-approval edit returns to review with a new cycle");
+                Check(newRows.Count == 1 && newRows[0].RecipientMobile == "09100002003",
+                    "The new cycle creates exactly one row for the eligible admin");
+            }
             Console.WriteLine("PASS: real migration upgrade preserves historical stores with baselines and no outbox.");
         }
     }

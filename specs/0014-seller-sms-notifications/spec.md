@@ -339,3 +339,12 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
 - Still open: historical waiting-store page view/no-change and edit-in-baseline-cycle silence, admin
   decision plus a new cycle on the upgraded database, and a brand-new store after upgrade through the
   real registration/confirmation paths.
+
+## Post-upgrade historical waiting store — 2026-11-30
+- On the real upgraded database, a minimal country/state/city set and an `IsAdmin` recipient are added.
+  The historical waiting store's no-change save and a real edit inside the baseline cycle both keep the
+  baseline `ReviewCycleId` and create no outbox rows (documented historical-cycle policy).
+- The real `ChangeMarketStateFromAdminPanel` approval moves the store out of review; a following real
+  edit starts a new cycle, returns both states to review and creates exactly one row for the one
+  eligible admin, under the new cycle key.
+- Not yet covered: a brand-new store registered and confirmed after the upgrade.
