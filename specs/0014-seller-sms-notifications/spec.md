@@ -224,3 +224,14 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   duplicate, and a new cycle creates a new set of rows. Not yet tested: the real controller update path
   (first/second edit, admin decision, no-change), injected outbox failure during this update, disabled
   template dispatch, and the video/cheque paths.
+
+## Real profile-update path tests — 2026-11-30
+- The tests now call `UpdateSellerPersonalInfoFromSellerPanel` with a real active store and persisted
+  market/personal-info rows. They verify with a fresh DbContext: the changed field is stored, both states
+  move to review, a cycle is created, one outbox row exists per eligible admin, and no SMS is sent during
+  the request. A second edit in the same cycle stores the change without changing the cycle or row count.
+- A location fixture is inserted because the isolated `EnsureCreated` database has no states.
+- The final suite run ended non-zero in the Edge registration UI check with Playwright
+  `TimeoutException: 30000ms exceeded` immediately after `GET /login/password`. The same timeout was seen
+  in an earlier run; it is repeatable and not yet root-caused. The DB/outbox and registration checks
+  before it passed.

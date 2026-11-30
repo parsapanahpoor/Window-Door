@@ -1052,6 +1052,96 @@ try
             var newCycleRows = await reviewDb.SmsNotificationOutbox
                 .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{market.Id}:")).ToListAsync();
             Check(newCycleRows.Count > firstRows.Count, "A new review cycle creates a new set of rows");
+
+            // Real service path: first edit starts a cycle, second edit reuses it.
+            var pathOwner = CreateUser("09100001001", legacyPassword, confirmed: true);
+            reviewDb.Users.Add(pathOwner);
+            await reviewDb.SaveChangesAsync();
+
+            var countryRow = new Window.Domain.Entities.Location.State { Title = "Fixture Country", UniqueName = "fixture-country" };
+            var stateRow = new Window.Domain.Entities.Location.State { Title = "Fixture State", UniqueName = "fixture-state", Parent = countryRow };
+            var cityRow = new Window.Domain.Entities.Location.State { Title = "Fixture City", UniqueName = "fixture-city", Parent = stateRow };
+            reviewDb.States.AddRange(countryRow, stateRow, cityRow);
+            await reviewDb.SaveChangesAsync();
+            var countryId = countryRow.Id;
+            var stateId = stateRow.Id;
+            var cityId = cityRow.Id;
+            var pathMarket = new Window.Domain.Entities.Market.Market
+            {
+                UserId = pathOwner.Id, MarketName = "فروشگاه مسیر واقعی", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
+            };
+            reviewDb.Market.Add(pathMarket);
+            await reviewDb.SaveChangesAsync();
+            reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
+            {
+                UserId = pathOwner.Id, MarketId = pathMarket.Id, NationalCode = 1111111111,
+                CompanyName = "شرکت اول", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = countryId, StateId = stateId, CityId = cityId,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount,
+                PhotoOfBusinessLicense = "", PhotoOfNationalCode = "", CompanyLogo = ""
+            });
+            await reviewDb.SaveChangesAsync();
+
+            var pathQueue = new SmsNotificationQueue(reviewDb, sender, reviewConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            var sellerService = new SellerService(reviewDb, null!, null!, sender, pathQueue);
+            var adminMessagesBefore = sender.Count("09100000011");
+            var firstEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+            {
+                NationalCode = 1111111112, CompanyName = "شرکت اول", Resume = "رزومه",
+                PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = 1, StateId = 2, CityId = 3,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+            };
+            Check(await sellerService.UpdateSellerPersonalInfoFromSellerPanel(firstEdit, pathOwner.Id)
+                == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success, "The first real edit succeeds");
+
+            Guid? firstCycle;
+            int firstPathRows;
+            await using (var pathCheckDb = new WindowDbContext(options))
+            {
+                var savedInfo = await pathCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.UserId == pathOwner.Id);
+                var savedMarket = await pathCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == pathMarket.Id);
+                var pathRows = await pathCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{pathMarket.Id}:")).ToListAsync();
+                firstCycle = savedMarket.ReviewCycleId;
+                firstPathRows = pathRows.Count;
+                Check(savedInfo.NationalCode == 1111111112, "The real edit persists the profile field");
+                Check(savedInfo.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                    && savedMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
+                    "The real edit moves both states to review");
+                Check(firstCycle is not null, "The real edit creates a review cycle");
+                Check(firstPathRows >= 1 && pathRows.GroupBy(row => row.RecipientMobile).All(group => group.Count() == 1),
+                    "The real edit creates one outbox row per eligible admin");
+            }
+            Check(sender.Count("09100000011") == adminMessagesBefore, "No SMS is sent inside the update request");
+
+            await using (var secondDb = new WindowDbContext(options))
+            {
+                var secondQueue = new SmsNotificationQueue(secondDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var secondService = new SellerService(secondDb, null!, null!, sender, secondQueue);
+                var secondEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    NationalCode = 1111111112, CompanyName = "شرکت دوم", Resume = "رزومه",
+                    PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = countryId, StateId = stateId, CityId = cityId,
+                    SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+                };
+                Check(await secondService.UpdateSellerPersonalInfoFromSellerPanel(secondEdit, pathOwner.Id)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success, "The second edit in the same cycle succeeds");
+            }
+            await using (var secondCheckDb = new WindowDbContext(options))
+            {
+                var savedInfo = await secondCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.UserId == pathOwner.Id);
+                var savedMarket = await secondCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == pathMarket.Id);
+                var pathRows = await secondCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{pathMarket.Id}:")).ToListAsync();
+                Check(savedInfo.CompanyName == "شرکت دوم", "The second edit persists the new field");
+                Check(savedMarket.ReviewCycleId == firstCycle, "The second edit reuses the open cycle");
+                Check(pathRows.Count == firstPathRows, "The second edit creates no new outbox rows");
+            }
         }
 
         Console.WriteLine("PASS: seller registration baseline, concurrency, no-admin and rollback checks.");
