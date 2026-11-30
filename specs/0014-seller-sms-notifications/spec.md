@@ -235,3 +235,13 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   `TimeoutException: 30000ms exceeded` immediately after `GET /login/password`. The same timeout was seen
   in an earlier run; it is repeatable and not yet root-caused. The DB/outbox and registration checks
   before it passed.
+
+## DB-only verification mode — 2026-11-30
+- `tests/SmsLoginChecks` prints `MODE: full` by default and `MODE: db-only` when the second argument is
+  `db-only`; the latter skips HTTP and browser checks and still fails with a non-zero exit code on any
+  assertion. `dotnet run --project tests/SmsLoginChecks -c Release -- "(localdb)\MSSQLLocalDB" db-only`
+  passed the DB/outbox/registration checks. This mode is not a substitute for the full suite.
+- Still not implemented in tests: the real admin-decision cycle restart, normalized no-change submission,
+  injected outbox failure through `UpdateSellerPersonalInfoFromSellerPanel`, disabled-template review
+  dispatch, and the historical-waiting-store migration scenario. The first/second real-edit tests from
+  900cf0a remain.

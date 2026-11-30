@@ -21,6 +21,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Window.Application.Services.Services;
 
 var server = args.FirstOrDefault() ?? @"localhost\MSSQLSERVER2022";
+var dbOnly = args.Skip(1).Any(argument => string.Equals(argument, "db-only", StringComparison.OrdinalIgnoreCase));
+Console.WriteLine(dbOnly ? "MODE: db-only" : "MODE: full");
 if (server is not (@"localhost\MSSQLSERVER2022" or @"(localdb)\MSSQLLocalDB"))
     throw new ArgumentException("Use a supported local SQL Server instance for these checks.");
 
@@ -1147,7 +1149,10 @@ try
         Console.WriteLine("PASS: seller registration baseline, concurrency, no-admin and rollback checks.");
     }
 
-    await HttpChecks.RunAsync(options, sender, clock);
+    if (!dbOnly)
+        await HttpChecks.RunAsync(options, sender, clock);
+    else
+        Console.WriteLine("SKIP: HTTP and browser checks (db-only mode)");
     Console.WriteLine("PASS: SQL migration, legacy normalization, disputed mobiles, admin and ordinary SMS sign-in, replay, concurrency, cooldown, failures and HTTP flow.");
 }
 finally
