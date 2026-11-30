@@ -45,8 +45,17 @@ namespace Window.Application.StticTools
 
         public static readonly string DefaultSellerInfoImage = "/content/images/SellerInfo/ImageNotFound.png";
         public static string SellerInfoOriginimage = "/content/images/SellerInfo/main/";
-        public static readonly string SellerInfoPathServer = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot/content/images/SellerInfo/main/");
-        public static readonly string SellerInfoPathThumbServer = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot/content/images/SellerInfo/thumb/");
+        public static readonly string SellerInfoPathServer = ResolveSellerPath("WINDOW_SELLER_INFO_PATH", "wwwroot/content/images/SellerInfo/main/");
+        public static readonly string SellerInfoPathThumbServer = ResolveSellerPath("WINDOW_SELLER_INFO_THUMB_PATH", "wwwroot/content/images/SellerInfo/thumb/");
+
+        private static string ResolveSellerPath(string variable, string relative)
+        {
+            // Test runners can redirect seller image storage to an isolated directory.
+            var configured = Environment.GetEnvironmentVariable(variable);
+            return string.IsNullOrWhiteSpace(configured)
+                ? Path.Combine(Directory.GetCurrentDirectory(), relative)
+                : configured;
+        }
 
         public static string SellerInfoPath = "/content/images/SellerInfo/main/";
         public static string SellerInfoThumbimage = "/content/images/SellerInfo/thumb/";

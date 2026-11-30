@@ -1223,11 +1223,14 @@ namespace Window.Application.Services.Services
 
                 await reviewTransaction.CommitAsync();
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or DbUpdateException or SixLabors.ImageSharp.ImageFormatException)
+            catch (Exception error)
             {
                 try { await reviewTransaction.RollbackAsync(); } catch { /* already rolled back */ }
+                // Cleanup targets only the files created by this attempt; never hide an unexpected cause.
                 foreach (var name in newImages) TryRemoveProfileImage(name);
-                return UpdateSellerPersonalInfoResul.Faild;
+                if (error is IOException or UnauthorizedAccessException or DbUpdateException or SixLabors.ImageSharp.ImageFormatException)
+                    return UpdateSellerPersonalInfoResul.Faild;
+                throw;
             }
 
             foreach (var replacement in replacements)

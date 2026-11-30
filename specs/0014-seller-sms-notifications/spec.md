@@ -276,3 +276,14 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
 - `Enabled=true` with an empty template also creates final unsent rows. The earlier global
   `DispatchAsync == 0` assertion was wrong because the dispatcher also processes other pending cycles;
   the corrected assertion checks the disabled cycle's rows directly.
+
+## Seller image storage testability and failure cleanup — 2026-11-30
+- `FilePaths.SellerInfoPathServer` and `SellerInfoPathThumbServer` honor `WINDOW_SELLER_INFO_PATH` and
+  `WINDOW_SELLER_INFO_THUMB_PATH`, falling back to the existing production paths. This lets a test use
+  an isolated temporary directory without touching project or customer images.
+- `UpdateSellerPersonalInfoFromSellerPanel` now catches any exception after writing images, rolls back
+  the transaction, removes only the files created by that attempt, returns `Faild` for known I/O/DB/image
+  errors, and rethrows unexpected errors after cleanup so the original cause is not hidden.
+- The full file scenario (old files untouched, new files and thumbnails removed, DB references unchanged
+  after an injected outbox failure, then a successful retry pointing at the new file) is **not yet
+  covered by a test**.
