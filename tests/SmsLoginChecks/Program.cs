@@ -1276,6 +1276,91 @@ try
                 Check(retriedRows.Count >= 1 && retriedRows.GroupBy(row => row.RecipientMobile).All(group => group.Count() == 1),
                     "The retry creates one review row per recipient without duplicates");
             }
+
+            // Scenario: admin decision (accept and reject) then a new seller cycle.
+            await using (var decisionDb = new WindowDbContext(options))
+            {
+                var decisionService = new SellerService(decisionDb, null!, null!, sender, null);
+                var accept = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount,
+                    ActivationTariff = 0
+                };
+                Check(await decisionService.ChangeMarketStateFromAdminPanel(accept, pathMarket.Id),
+                    "The admin accepts the store out of review");
+            }
+            await using (var postAcceptDb = new WindowDbContext(options))
+            {
+                var postAcceptQueue = new SmsNotificationQueue(postAcceptDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var postAcceptService = new SellerService(postAcceptDb, null!, null!, sender, postAcceptQueue);
+                var edit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    NationalCode = 1111111113, CompanyName = "شرکت دوم", Resume = "رزومه",
+                    PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                    CountryId = countryId, StateId = stateId, CityId = cityId,
+                    SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+                };
+                Check(await postAcceptService.UpdateSellerPersonalInfoFromSellerPanel(edit, pathOwner.Id)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "The seller edit after approval succeeds");
+            }
+            Guid? secondCycle;
+            await using (var postAcceptCheckDb = new WindowDbContext(options))
+            {
+                var info = await postAcceptCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.UserId == pathOwner.Id);
+                var postAcceptMarket = await postAcceptCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == pathMarket.Id);
+                var oldRows = await postAcceptCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey == $"SellerReviewRequested:{pathMarket.Id}:{firstCycle:N}").ToListAsync();
+                var allRows = await postAcceptCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{pathMarket.Id}:")).ToListAsync();
+                secondCycle = postAcceptMarket.ReviewCycleId;
+                var newRows = allRows.Where(row => row.EventKey != $"SellerReviewRequested:{pathMarket.Id}:{firstCycle:N}").ToList();
+                Check(info.NationalCode == 1111111113 && info.MarketPersonalsInfoState
+                        == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                    && postAcceptMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
+                    "The post-approval edit is stored back in review");
+                Check(secondCycle is not null && secondCycle != firstCycle, "The post-approval edit creates a new cycle");
+                Check(oldRows.Count == firstPathRows, "The previous cycle's outbox rows are preserved");
+                Check(newRows.Count >= 1 && newRows.GroupBy(row => row.RecipientMobile).All(group => group.Count() == 1),
+                    "The new cycle creates one row per eligible recipient");
+            }
+
+            await using (var rejectDb = new WindowDbContext(options))
+            {
+                var rejectService = new SellerService(rejectDb, null!, null!, sender, null);
+                var reject = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.Rejected,
+                    RejectedNote = "اصلاح کنید", ActivationTariff = 0
+                };
+                Check(await rejectService.ChangeMarketStateFromAdminPanel(reject, pathMarket.Id),
+                    "The admin rejects the store out of review");
+            }
+            await using (var postRejectDb = new WindowDbContext(options))
+            {
+                var postRejectQueue = new SmsNotificationQueue(postRejectDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var postRejectService = new SellerService(postRejectDb, null!, null!, sender, postRejectQueue);
+                var edit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    NationalCode = 1111111114, CompanyName = "شرکت دوم", Resume = "رزومه",
+                    PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                    CountryId = countryId, StateId = stateId, CityId = cityId,
+                    SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+                };
+                Check(await postRejectService.UpdateSellerPersonalInfoFromSellerPanel(edit, pathOwner.Id)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "The seller edit after rejection succeeds");
+            }
+            await using (var postRejectCheckDb = new WindowDbContext(options))
+            {
+                var postRejectMarket = await postRejectCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == pathMarket.Id);
+                Check(postRejectMarket.ReviewCycleId is not null && postRejectMarket.ReviewCycleId != secondCycle,
+                    "The post-rejection edit creates another new cycle");
+                Check(postRejectMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
+                    "The post-rejection edit returns to review");
+            }
         }
 
         Console.WriteLine("PASS: seller registration baseline, concurrency, no-admin and rollback checks.");

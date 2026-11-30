@@ -256,3 +256,10 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   recipient. The file-replacement rollback scenario remains open.
 - Runner: `db-only` prints only DB/outbox/registration success; the final HTTP/browser success line is
   printed only in full mode. An unknown mode prints a clear error and exits non-zero (exit 2).
+
+## Admin decision and new cycle — 2026-11-30
+- Uses the real `ChangeMarketStateFromAdminPanel` for both approval and rejection, then a real seller
+  edit. Tests pass: the post-approval edit is stored back in review with a new `ReviewCycleId`, the
+  previous cycle's rows are preserved and the new cycle has one row per eligible recipient; the
+  post-rejection edit creates another new cycle. A second edit in the new cycle is not asserted here.
+- Disabled-template review flow through the real edit remains unimplemented in tests.

@@ -246,3 +246,5 @@ After each task append a concise outcome with commit/evidence, tests executed, u
 - Follow-up 2026-11-30: added a `db-only` mode to SmsLoginChecks (prints MODE, skips HTTP/browser, still fails non-zero on assertions). DB-only run passes; full mode still hits the open Playwright 30s timeout. The remaining five real-path scenario tests (admin decision, no-change, injected failure, disabled template, historical migration) were not completed in this session.
 
 - Follow-up 2026-11-30: added real-path tests for no-change submission (profile/states/cycle/outbox unchanged) and injected outbox failure with full rollback plus a successful retry (one row per recipient). db-only output now claims only the checks it ran; unknown modes exit 2 with a clear message. File-replacement rollback remains open.
+
+- Follow-up 2026-11-30: added real admin-decision tests (ChangeMarketStateFromAdminPanel accept and reject) followed by real seller edits; each edit creates a new review cycle while preserving old rows, and new rows are one per recipient. Disabled-template review flow remains untested.
