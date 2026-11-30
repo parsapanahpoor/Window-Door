@@ -963,6 +963,51 @@ try
                 "A deleted Admin role and a deleted Admin assignment are not recipients");
         }
 
+        // A role removed before dispatch skips the row; IsAdmin stays eligible independently.
+        await using (var roleChangeDb = new WindowDbContext(options))
+        {
+            var adminRole = await roleChangeDb.Roles.SingleAsync(role => role.RoleUniqueName == "Admin" && !role.IsDelete);
+            var roleOnly = CreateUser("09100000801", legacyPassword, confirmed: true);
+            var isAdminUser = CreateUser("09100000802", legacyPassword, confirmed: true);
+            isAdminUser.IsAdmin = true;
+            var owner = CreateUser("09100000803", legacyPassword, confirmed: true);
+            roleChangeDb.Users.AddRange(roleOnly, isAdminUser, owner);
+            await roleChangeDb.SaveChangesAsync();
+            roleChangeDb.UserRoles.AddRange(
+                new UserRole { UserId = roleOnly.Id, RoleId = adminRole.Id },
+                new UserRole { UserId = isAdminUser.Id, RoleId = adminRole.Id, IsDelete = true });
+            await roleChangeDb.SaveChangesAsync();
+
+            var market = new Window.Domain.Entities.Market.Market
+            {
+                UserId = owner.Id, MarketName = "فروشگاه حذف نقش", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+            };
+            roleChangeDb.Market.Add(market);
+            await roleChangeDb.SaveChangesAsync();
+
+            var queue = new SmsNotificationQueue(roleChangeDb, sender, registrationConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            Check(await SellerRegistrationNotifier.TryEnqueueAsync(roleChangeDb, queue, market.Id),
+                "The event is queued before the role is removed");
+            await roleChangeDb.SaveChangesAsync();
+
+            await roleChangeDb.UserRoles.Where(assignment => assignment.UserId == roleOnly.Id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(assignment => assignment.IsDelete, true));
+
+            await queue.DispatchAsync("worker-role-removed");
+            await using var freshRoleDb = new WindowDbContext(options);
+            var roleRows = await freshRoleDb.SmsNotificationOutbox
+                .Where(row => row.EventKey == $"SellerRegistered:{market.Id}").ToListAsync();
+            Check(roleRows.Single(row => row.RecipientMobile == "09100000801").Status == SmsNotificationStatus.Skipped,
+                "Removing the Admin assignment before dispatch skips the recipient");
+            Check(sender.Count("09100000801") == 0, "The skipped recipient receives no SMS");
+            Check(roleRows.Single(row => row.RecipientMobile == "09100000802").Status == SmsNotificationStatus.Sent,
+                "IsAdmin remains eligible even with a deleted Admin role");
+            Check(sender.Count("09100000802") == 1, "The IsAdmin recipient receives one SMS");
+        }
+
         Console.WriteLine("PASS: seller registration baseline, concurrency, no-admin and rollback checks.");
     }
 

@@ -201,3 +201,11 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
 - `ActiveUserMobile` is exercised through the real service with a `SaveChangesInterceptor` that throws
   when an outbox row is added. The failure leaves the mobile unconfirmed, the one-time marker null and
   no outbox row; the retry succeeds and produces one row per recipient without duplicates.
+
+## Dispatch role-removal test — 2026-11-29
+- A registration message is queued for an eligible admin, then the Admin `UserRole` is deleted before
+  dispatch. The row becomes `Skipped` and no provider call is made. A second recipient with
+  `IsAdmin = true` and a deleted Admin role still receives exactly one message, confirming that `IsAdmin`
+  eligibility is independent of role state.
+- Not implemented: the review-request (`SellerReviewRequestedAdmin`) event, review-cycle column, its
+  hooks in the seller information paths and the corresponding tests.
