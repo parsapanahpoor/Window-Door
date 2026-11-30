@@ -287,3 +287,13 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
 - The full file scenario (old files untouched, new files and thumbnails removed, DB references unchanged
   after an injected outbox failure, then a successful retry pointing at the new file) is **not yet
   covered by a test**.
+
+## File rollback test attempt — 2026-11-30
+- The file scenario was attempted with an isolated temporary image/thumbnail directory, a valid 1x1
+  PNG, a previous image recorded in the profile, and the outbox `SaveChangesInterceptor`.
+- It failed at the first assertion: `UpdateSellerPersonalInfoFromSellerPanel` returned without throwing
+  the injected outbox exception (the test reported "The injected outbox failure must be surfaced for
+  the file scenario"). The likely cause is an earlier return on the image path (validation or image
+  processing) before the outbox save, but it was not diagnosed.
+- The test-side changes were reverted to keep the suite green; the environment override and
+  failure-cleanup code from 6f12f96 remain. The file rollback/retry scenario is still open.
