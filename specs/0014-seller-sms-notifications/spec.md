@@ -209,3 +209,18 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   eligibility is independent of role state.
 - Not implemented: the review-request (`SellerReviewRequestedAdmin`) event, review-cycle column, its
   hooks in the seller information paths and the corresponding tests.
+
+## Review-request first slice — 2026-11-30
+- Added `Market.ReviewCycleId` and migration `20261130003506_AddSellerReviewCycle`. The migration
+  assigns a baseline cycle to every existing store so historical waiting stores do not notify on the
+  first edit; a new cycle starts after an admin decision or when the store was not already waiting.
+- Extracted `AdminRecipients` and added `SellerReviewNotifier` (key
+  `SellerReviewRequested:{marketId}:{cycle:N}`, one row per eligible admin/mobile, disabled template by
+  default). The registration notifier now uses the shared recipient logic.
+- `UpdateSellerPersonalInfoFromSellerPanel` detects an actual change, sets the waiting state and a new
+  cycle only on first entry, and commits profile, state, cycle and outbox rows in one transaction. A
+  no-change submission returns success without an event. Video/cheque paths are not changed yet.
+- Tests pass: first cycle creates one row per admin, a repeated call in the same cycle creates no
+  duplicate, and a new cycle creates a new set of rows. Not yet tested: the real controller update path
+  (first/second edit, admin decision, no-change), injected outbox failure during this update, disabled
+  template dispatch, and the video/cheque paths.

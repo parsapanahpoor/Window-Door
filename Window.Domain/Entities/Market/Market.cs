@@ -23,6 +23,9 @@ namespace Window.Domain.Entities.Market
         /// <summary>Set once when the new-seller notification was generated for this store.</summary>
         public DateTime? SellerRegistrationNotifiedAtUtc { get; set; }
 
+        /// <summary>Identity of the current review request cycle; a new value starts a new cycle.</summary>
+        public Guid? ReviewCycleId { get; set; }
+
         #endregion
 
         #region relations

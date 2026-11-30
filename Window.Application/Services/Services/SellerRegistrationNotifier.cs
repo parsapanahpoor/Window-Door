@@ -35,28 +35,7 @@ public static class SellerRegistrationNotifier
 
         if (claimed != 1) return false;
 
-        var adminRoleIds = await db.UserRoles.AsNoTracking()
-            .Where(assignment => !assignment.IsDelete
-                && !assignment.Role.IsDelete
-                && assignment.Role.RoleUniqueName == AdminRoleUniqueName)
-            .Select(assignment => assignment.UserId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-
-        var admins = await db.Users.AsNoTracking()
-            .Where(user => !user.IsDelete && !user.IsBan && user.IsMobileConfirm
-                && !EF.Property<bool>(user, MobileLoginKey.Excluded)
-                && (user.IsAdmin || adminRoleIds.Contains(user.Id)))
-            .Select(user => new { user.Id, user.Mobile })
-            .ToListAsync(cancellationToken);
-
-        // One message per normalized mobile; a multi-role admin is included once.
-        var recipients = admins
-            .Select(admin => new { admin.Id, Mobile = MobileNumber.Normalize(admin.Mobile) })
-            .Where(admin => admin.Mobile is not null)
-            .GroupBy(admin => admin.Mobile!)
-            .Select(group => group.OrderBy(admin => admin.Id).First())
-            .ToList();
+        var recipients = await AdminRecipients.GetEligibleAsync(db, cancellationToken);
 
         // The flag was claimed above; the caller's transaction persists the outbox rows with it.
         foreach (var recipient in recipients)

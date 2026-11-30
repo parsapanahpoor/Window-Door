@@ -1055,6 +1055,9 @@ namespace Window.Infra.Data.Migrations
                     b.Property<int>("MarketPersonalsInfoState")
                         .HasColumnType("int");
 
+                    b.Property<Guid?>("ReviewCycleId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<decimal?>("RoleId")
                         .HasColumnType("decimal(20,0)");
 

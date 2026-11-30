@@ -41,12 +41,16 @@ namespace Window.Application.Services.Services
 
         private readonly ISMSService _smsService;
 
-        public SellerService(WindowDbContext context, IUserService userService, IWalletRepository walletRepository, ISMSService smsService)
+        private readonly ISmsNotificationQueue? _smsNotifications;
+
+        public SellerService(WindowDbContext context, IUserService userService, IWalletRepository walletRepository,
+            ISMSService smsService, ISmsNotificationQueue? smsNotifications = null)
         {
             _context = context;
             _userService = userService;
             _walletRepository = walletRepository;
             _smsService = smsService;
+            _smsNotifications = smsNotifications;
         }
 
         #endregion
@@ -1152,6 +1156,28 @@ namespace Window.Application.Services.Services
             if (replacements.Any(image => image.File != null && !image.File.IsImage()))
                 return UpdateSellerPersonalInfoResul.ImagesNotFound;
 
+            #region Detect a real change and the review cycle
+
+            var hasChanges = sellerPersonalInfo.NationalCode != info.NationalCode
+                || sellerPersonalInfo.CompanyName != info.CompanyName
+                || sellerPersonalInfo.Resume != info.Resume
+                || sellerPersonalInfo.PeriodTimesOfWork != info.PeriodTimesOfWork
+                || sellerPersonalInfo.WorkAddress != info.WorkAddress
+                || sellerPersonalInfo.SellerType != info.SellerType
+                || sellerPersonalInfo.CountryId != info.CountryId
+                || sellerPersonalInfo.CityId != info.CityId
+                || sellerPersonalInfo.StateId != info.StateId
+                || replacements.Any(image => image.File != null);
+
+            if (!hasChanges)
+                return UpdateSellerPersonalInfoResul.Success;
+
+            var wasWaitingForReview = sellerPersonalInfo.Market.MarketPersonalsInfoState
+                == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
+            var isNewReviewCycle = !wasWaitingForReview || sellerPersonalInfo.Market.ReviewCycleId is null;
+
+            #endregion
+
             #region Fill Entities
 
             sellerPersonalInfo.NationalCode = info.NationalCode;
@@ -1169,8 +1195,11 @@ namespace Window.Application.Services.Services
             #endregion
 
             sellerPersonalInfo.Market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
+            if (isNewReviewCycle)
+                sellerPersonalInfo.Market.ReviewCycleId = Guid.NewGuid();
 
             var newImages = new List<string>();
+            await using var reviewTransaction = await _context.Database.BeginTransactionAsync();
             try
             {
                 foreach (var replacement in replacements)
@@ -1183,9 +1212,20 @@ namespace Window.Application.Services.Services
                     replacement.SetName(name);
                 }
                 await _context.SaveChangesAsync();
+
+                if (isNewReviewCycle && _smsNotifications is not null
+                    && sellerPersonalInfo.Market.ReviewCycleId is Guid reviewCycle)
+                {
+                    await SellerReviewNotifier.TryEnqueueAsync(_context, _smsNotifications,
+                        sellerPersonalInfo.Market.Id, reviewCycle, sellerPersonalInfo.Market.MarketName);
+                    await _context.SaveChangesAsync();
+                }
+
+                await reviewTransaction.CommitAsync();
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or DbUpdateException or SixLabors.ImageSharp.ImageFormatException)
             {
+                try { await reviewTransaction.RollbackAsync(); } catch { /* already rolled back */ }
                 foreach (var name in newImages) TryRemoveProfileImage(name);
                 return UpdateSellerPersonalInfoResul.Faild;
             }

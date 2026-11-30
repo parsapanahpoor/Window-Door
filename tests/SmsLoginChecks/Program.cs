@@ -1008,6 +1008,52 @@ try
             Check(sender.Count("09100000802") == 1, "The IsAdmin recipient receives one SMS");
         }
 
+        // Review-cycle event: one set per cycle, no duplicate in the same cycle, new set for a new cycle.
+        await using (var reviewDb = new WindowDbContext(options))
+        {
+            var reviewConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["SmsNotifications:SellerReviewRequestedAdmin:Enabled"] = "true",
+                ["SmsNotifications:SellerReviewRequestedAdmin:Template"] = OfflineSms.SellerRegistrationTemplate
+            }).Build();
+
+            var owner = CreateUser("09100000901", legacyPassword, confirmed: true);
+            reviewDb.Users.Add(owner);
+            await reviewDb.SaveChangesAsync();
+            var market = new Window.Domain.Entities.Market.Market
+            {
+                UserId = owner.Id, MarketName = "فروشگاه بررسی", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+            };
+            reviewDb.Market.Add(market);
+            await reviewDb.SaveChangesAsync();
+
+            var queue = new SmsNotificationQueue(reviewDb, sender, reviewConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            var cycleOne = Guid.NewGuid();
+            Check(await SellerReviewNotifier.TryEnqueueAsync(reviewDb, queue, market.Id, cycleOne, market.MarketName) >= 1,
+                "The first review cycle creates one row per eligible admin");
+            await reviewDb.SaveChangesAsync();
+            var firstRows = await reviewDb.SmsNotificationOutbox
+                .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{market.Id}:")).ToListAsync();
+            Check(firstRows.GroupBy(row => row.RecipientMobile).All(group => group.Count() == 1),
+                "The review cycle has one row per normalized mobile");
+
+            await SellerReviewNotifier.TryEnqueueAsync(reviewDb, queue, market.Id, cycleOne, market.MarketName);
+            await reviewDb.SaveChangesAsync();
+            var sameCycleRows = await reviewDb.SmsNotificationOutbox
+                .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{market.Id}:")).ToListAsync();
+            Check(sameCycleRows.Count == firstRows.Count, "A repeated call in the same cycle creates no duplicate");
+
+            var cycleTwo = Guid.NewGuid();
+            await SellerReviewNotifier.TryEnqueueAsync(reviewDb, queue, market.Id, cycleTwo, market.MarketName);
+            await reviewDb.SaveChangesAsync();
+            var newCycleRows = await reviewDb.SmsNotificationOutbox
+                .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{market.Id}:")).ToListAsync();
+            Check(newCycleRows.Count > firstRows.Count, "A new review cycle creates a new set of rows");
+        }
+
         Console.WriteLine("PASS: seller registration baseline, concurrency, no-admin and rollback checks.");
     }
 
