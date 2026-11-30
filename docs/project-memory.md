@@ -266,3 +266,5 @@ After each task append a concise outcome with commit/evidence, tests executed, u
 - Follow-up 2026-11-30: extended the real migration test with the historical waiting store: no-change save and real edit in the baseline cycle keep the cycle and create no messages; admin approval followed by a real edit creates a new cycle with exactly one row for the eligible admin. New-store-after-upgrade remains open.
 
 - Follow-up 2026-11-30: completed the new-store-after-upgrade scenario on the real migrated database: RegisterUserAsync creates the unconfirmed seller/store/link with no event; ActiveUserMobile confirms, sets the marker and creates exactly one pending admin registration row without sending; repeated confirmation creates no duplicate and historical stores remain untouched. db-only exits 0.
+
+- Follow-up 2026-11-30: hooked the shared UpdateSellerStateAfterEditPersonalInfo (used by video and received-cheque controllers) to the review cycle/outbox inside a transaction; an open cycle is reused. db-only passes. Dedicated tests for this shared method remain open.

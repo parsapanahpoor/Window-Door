@@ -576,13 +576,37 @@ namespace Window.Application.Services.Services
             var market = await GetMarket(userId);
             if (market == null) return;
 
-            market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-            var sellerInfo = await _context.MarketPersonalInfo
-                .FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete);
-            if (sellerInfo != null)
-                sellerInfo.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
+            // Video and received-cheque edits both pass through this shared transition.
+            var wasWaitingForReview = market.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                && market.ReviewCycleId is not null;
 
-            await _context.SaveChangesAsync();
+            await using var reviewTransaction = await _context.Database.BeginTransactionAsync();
+            try
+            {
+                market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
+                if (!wasWaitingForReview)
+                    market.ReviewCycleId = Guid.NewGuid();
+
+                var sellerInfo = await _context.MarketPersonalInfo
+                    .FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete);
+                if (sellerInfo != null)
+                    sellerInfo.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
+
+                await _context.SaveChangesAsync();
+
+                if (!wasWaitingForReview && _smsNotifications is not null && market.ReviewCycleId is Guid reviewCycle)
+                {
+                    await SellerReviewNotifier.TryEnqueueAsync(_context, _smsNotifications, market.Id, reviewCycle, market.MarketName);
+                    await _context.SaveChangesAsync();
+                }
+
+                await reviewTransaction.CommitAsync();
+            }
+            catch
+            {
+                try { await reviewTransaction.RollbackAsync(); } catch { /* already rolled back */ }
+                throw;
+            }
         }
         public async Task<List<AddSellerLinksViewModel>> GetSellerLinksForShowInAddSellerLinksPage(ulong userId)
         {

@@ -355,3 +355,12 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
   `ActiveUserMobile` confirms the number, records the one-time marker and creates exactly one pending
   `SellerRegistered:{marketId}` row for the admin without sending it in the request. Repeating the
   confirmation creates no second row, and historical stores gain none.
+
+## Shared review transition for video and cheque edits — 2026-11-30
+- `SellerPersonalInfoController` (video paths) and `SellerChequeInfoController` already call
+  `SellerService.UpdateSellerStateAfterEditPersonalInfo`. That shared method now runs in a transaction,
+  starts a new `ReviewCycleId` only when the store was not already waiting, sets both review states and
+  enqueues `SellerReviewRequestedAdmin` through the shared notifier; an open cycle is reused without a
+  second message, and no SMS is sent inside the request.
+- Not yet covered by tests for this shared method: first/second edit, admin restart, disabled template,
+  injected outbox failure and retry, and cross-section cycle reuse with the profile path.
