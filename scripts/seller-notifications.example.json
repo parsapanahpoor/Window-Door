@@ -1,0 +1,9 @@
+{
+  "Enabled": false,
+  "Templates": {
+    "SellerRegisteredAdmin": { "Enabled": false, "Template": "SellerRegisteredAdmin" },
+    "SellerReviewRequestedAdmin": { "Enabled": false, "Template": "SellerReviewRequestedAdmin" },
+    "SubscriptionExpiringSeller": { "Enabled": false, "Template": "SubscriptionExpiringSeller" },
+    "SubscriptionExpiredSeller": { "Enabled": false, "Template": "SubscriptionExpiredSeller" }
+  }
+}
