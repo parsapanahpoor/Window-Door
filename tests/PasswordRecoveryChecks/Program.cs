@@ -153,6 +153,41 @@ Check(accepted.StatusCode == HttpStatusCode.Redirect &&
     transport.Calls == callsBeforeAccountChecks + 2 && database.SaveCount == 2,
     "A valid retry must save an accepted code and redirect back to the reset page.");
 await app.StopAsync();
+// Verify the real HTTP adapter contract without a network call or live recipient.
+transport.ReplyAsync = null;
+transport.Reply = () => Response(200, """{"return":{"status":200},"entries":[{"messageid":44,"status":1}]}""");
+settings["SmsNotifications:SellerRegisteredAdmin:Template"] = "SellerRegisteredAdmin";
+settings["SmsNotifications:SellerReviewRequestedAdmin:Template"] = "SellerReviewRequestedAdmin";
+foreach (var adminTemplate in new[] { "SellerRegisteredAdmin", "SellerReviewRequestedAdmin" })
+{
+    Check(await sms.SendLookupSMS(Mobile, "17", "  فروشگاه\tدرب\nو  پنجره آریا ", null, adminTemplate) is not null,
+        "The configured admin template must be accepted by the fake provider.");
+    var adminFields = System.Web.HttpUtility.ParseQueryString(transport.LastForm!);
+    Check(adminFields["token"] == "17" && adminFields["token20"] == "فروشگاه درب و پنجره آریا" &&
+        adminFields["token2"] == null && adminFields["template"] == adminTemplate,
+        "Admin store names must use the multiword token20 contract, not token2.");
+}
+var manyWords = string.Join(" ", Enumerable.Repeat("در", 15));
+await sms.SendLookupSMS(Mobile, "17", manyWords, null, "SellerRegisteredAdmin");
+var boundedName = System.Web.HttpUtility.ParseQueryString(transport.LastForm!)["token20"]!;
+Check(boundedName.Count(c => c == ' ') == 8 && boundedName.Contains('\u200c') &&
+    boundedName.Replace('\u200c', ' ') == manyWords, "Long names preserve words within eight allowed spaces.");
+await sms.SendLookupSMS(Mobile, "17", new string('آ', 150), null, "SellerReviewRequestedAdmin");
+Check(System.Web.HttpUtility.ParseQueryString(transport.LastForm!)["token20"]!.Length == 100,
+    "The provider display name is bounded to 100 characters.");
+foreach (var unchangedTemplate in new[] { "Register", "SubscriptionExpiringSeller", "SubscriptionExpiredSeller", "UnconfiguredTemplate" })
+{
+    await sms.SendLookupSMS(Mobile, "12345", "2", "2026-12-03", unchangedTemplate);
+    var unchangedFields = System.Web.HttpUtility.ParseQueryString(transport.LastForm!);
+    Check(unchangedFields["token"] == "12345" && unchangedFields["token2"] == "2" &&
+        unchangedFields["token3"] == "2026-12-03" && unchangedFields["token20"] == null,
+        "OTP, reminders and unrelated templates retain the token2/token3 contract.");
+}
+settings["SmsNotifications:SellerRegisteredAdmin:Template"] = "Register";
+await sms.SendLookupSMS(Mobile, "12345", null, null, "Register");
+Check(System.Web.HttpUtility.ParseQueryString(transport.LastForm!)["token20"] == null,
+    "A misconfigured admin template must never change the Register OTP contract.");
+Console.WriteLine("PASS: Kavenegar notification token20 contract, bounds and OTP/reminder regression.");
 
 Console.WriteLine("PASS: recovery acceptance, rejection, timeout, account checks, and reset form retry with antiforgery.");
 

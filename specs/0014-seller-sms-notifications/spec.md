@@ -373,3 +373,10 @@ Outbox infrastructure implemented in this change; event hooks and reminders are 
 - Added real cheque/video save and rollback tests, cross-section cycle reuse, video image rollback/retry, daily idempotency, renewal recheck, expiry/day/year/leap boundaries, pre-08:00 exclusion and standalone runner checks on disposable SQL with disabled live templates.
 - Full SQL/HTTP/Edge checks passed on this Windows system. The previously reported browser timeout has not reproduced here; navigation/capture progress is now printed for future diagnosis. No timeout increase or browser-test removal was used.
 - The pending outbox migrations and model explicitly target dbo. Real upgrade checks passed with this deployment correction. The generated SQL is available under ignored artifacts/migrations/seller-sms-notifications.sql for release review.
+
+## Kavenegar activation token contract — 2026-12-01
+- AC: configured admin notification templates carry the store name as token20, never token2; ordinary authentication and subscription token2/token3 contracts remain unchanged.
+- Kavenegar permits at most 100 characters and eight spaces in token20. Normalize whitespace, preserve up to nine words with spaces, join additional words with Persian ZWNJ, and cap the display-only value at 100 characters. Persisted store names are not changed.
+- Design: keep ISMSService and outbox schema stable; map the configured admin-template names at the HTTP adapter boundary. An unconfigured template or Register must not opt in.
+- Evidence: offline HTTP transport asserts the encoded form, both admin templates, whitespace/long-name limits and unchanged Register/subscription requests. No production SMS is needed for this regression.
+- Created templates in the owner's Chrome account: SellerRegisteredAdmin (1598827), SellerReviewRequestedAdmin (1598830), SubscriptionExpiringSeller (1598831), SubscriptionExpiredSeller (1598833). All four were submitted and pending provider review. Website source with Other license was used per owner instruction. Runtime activation waits for approval and independent host runner verification.
