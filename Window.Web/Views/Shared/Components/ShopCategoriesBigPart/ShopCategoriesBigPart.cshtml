@@ -1,4 +1,4 @@
-﻿@model Window.Domain.ViewModels.Site.Shop.Landing.ShopSiteBarDTO
+@model Window.Domain.ViewModels.Site.Shop.Landing.ShopSiteBarDTO
 
 <ul class="list hidden-sm">
 
@@ -16,7 +16,7 @@
                         @foreach (var brandCategory in Model.ShopBrandsDTOs)
                         {
                             <li class="sublist--title">
-                                <a>@brandCategory.BrandCategory.CatgeoryTitle</a>
+                                <a>@brandCategory.Group.Title</a>
                             </li>
 
                             @if (brandCategory.ShopBrands != null && brandCategory.ShopBrands.Any())

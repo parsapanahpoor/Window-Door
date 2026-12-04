@@ -602,6 +602,8 @@ namespace Window.Application.Services
         {
             var userOldInfos = await _userRepository.GetUserById(user.Id);
 
+            if (userOldInfos == null) return EditUserResult.Error;
+
             if (await _userRepository.IsMobileExist(user.Mobile) && user.Mobile != userOldInfos.Mobile)
             {
                 return EditUserResult.DuplicateMobileNumber;
@@ -611,6 +613,7 @@ namespace Window.Application.Services
 
             if (editedUser != null)
             {
+                await using var transaction = await _context.Database.BeginTransactionAsync();
                 editedUser.Username = user.Username;
                 var editedMobile = user.Mobile.SanitizeText();
                 if (MobileNumber.Normalize(editedUser.Mobile) != MobileNumber.Normalize(editedMobile)
@@ -639,7 +642,7 @@ namespace Window.Application.Services
                     editedUser.Avatar = imageName;
                 }
 
-                await _userRepository.EditUser(editedUser, user.Id);
+                _context.Users.Update(editedUser);
 
 
                 #region Delete User Rols
@@ -654,7 +657,7 @@ namespace Window.Application.Services
 
                 if (user.UserRoles != null && user.UserRoles.Any())
                 {
-                    foreach (var roleId in user.UserRoles)
+                    foreach (var roleId in user.UserRoles.Distinct())
                     {
                         var userRole = new UserRole()
                         {
@@ -664,11 +667,14 @@ namespace Window.Application.Services
                         await _context.AddAsync(userRole);
                     }
 
-                    await _context.SaveChangesAsync();
+
                 }
 
                 #endregion
 
+                // Persist removals even when the submitted role list is empty.
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
                 return EditUserResult.Success;
             }
 
