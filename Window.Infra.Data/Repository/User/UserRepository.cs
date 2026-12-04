@@ -145,6 +145,16 @@ namespace CRM.Data.Repository
 
             #region filter
 
+            if (filter.RoleId.HasValue)
+            {
+                var roleId = filter.RoleId.Value;
+                query = query.Where(user => _context.Roles.Any(role =>
+                    !role.IsDelete && role.Id == roleId &&
+                    ((role.RoleUniqueName == "Admin" && user.IsAdmin) ||
+                     _context.UserRoles.Any(assignment => !assignment.IsDelete &&
+                         assignment.UserId == user.Id && assignment.RoleId == role.Id))));
+            }
+
             if ((!string.IsNullOrEmpty(filter.Email)))
             {
                 query = query.Where(u => u.Mobile.Contains(filter.Mobile));

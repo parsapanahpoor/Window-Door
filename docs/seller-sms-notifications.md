@@ -7,8 +7,8 @@ The feature is inactive until approved Kavenegar templates and private settings 
 Each section under SmsNotifications uses Enabled (default false) and Template (default empty):
 - SellerRegisteredAdmin: token = store id; token20 = store name (outbox Token2 is mapped by the provider adapter).
 - SellerReviewRequestedAdmin: token = store id; token20 = store name (outbox Token2 is mapped by the provider adapter).
-- SubscriptionExpiringSeller: token = store id; token2 = remaining calendar days (0 means today); token3 = Gregorian end date yyyy-MM-dd.
-- SubscriptionExpiredSeller: token = store id; token2 = elapsed calendar days (0 means today); token3 = Gregorian end date yyyy-MM-dd.
+- SubscriptionExpiringSeller: token = store id; token2 = remaining calendar days (0 means today); token3 = Solar Hijri end date yyyy/MM/dd.
+- SubscriptionExpiredSeller: token = store id; token2 = elapsed calendar days (0 means today); token3 = Solar Hijri end date yyyy/MM/dd.
 
 Admin templates use token20 (100 characters, up to eight spaces); the adapter normalizes whitespace and joins additional words with ZWNJ without changing the saved store name. Never substitute the authentication Register template. The shared provider uses the existing private kavenegar:recoveryApiKey setting.
 

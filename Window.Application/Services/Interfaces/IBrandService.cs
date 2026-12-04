@@ -1,4 +1,4 @@
-﻿#region Usings
+#region Usings
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -29,7 +29,7 @@ public interface IBrandService
 
     #region Genral Methods
 
-    Task<List<BrandCategory>?> GetListOfBrandCategories();
+
 
     #endregion
 

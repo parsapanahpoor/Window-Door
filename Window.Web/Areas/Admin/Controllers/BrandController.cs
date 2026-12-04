@@ -1,4 +1,4 @@
-﻿#region properties
+#region properties
 
 using Microsoft.AspNetCore.Mvc;
 using Window.Application.Security;
@@ -40,7 +40,6 @@ public class BrandController : AdminBaseController
     [HttpGet]
     public async Task<IActionResult> CreateMainBrand()
     {
-        TempData["BrandCategories"] = await _brandService.GetListOfBrandCategories();
 
         return View();
     }
@@ -61,7 +60,6 @@ public class BrandController : AdminBaseController
 
         #endregion
 
-        TempData["BrandCategories"] = await _brandService.GetListOfBrandCategories();
         TempData[ErrorMessage] = "اطلاعات وارد شده صحیح نمی باشد";
         return View(brand);
     }
@@ -78,7 +76,6 @@ public class BrandController : AdminBaseController
         var brand = await _brandService.GetMainBrandById(brandId);
         if (brand == null) return NotFound();
 
-        TempData["BrandCategories"] = await _brandService.GetListOfBrandCategories();
 
         #endregion
 
@@ -102,7 +99,6 @@ public class BrandController : AdminBaseController
         #endregion
 
         TempData[ErrorMessage] = "اطلاعات وارد شده صحیح نمی باشد";
-        TempData["BrandCategories"] = await _brandService.GetListOfBrandCategories();
 
         return View(brand);
     }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
@@ -12,6 +12,9 @@ namespace Window.Domain.ViewModels.User
     public class FilterUserViewModel : BasePaging<Entities.Account.User>
     {
         #region properties
+
+        [Display(Name = "نقش کاربر")]
+        public ulong? RoleId { get; set; }
 
         public string Username { get; set; }
 

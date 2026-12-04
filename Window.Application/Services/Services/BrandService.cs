@@ -1,4 +1,4 @@
-﻿#region Usings
+#region Usings
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -37,14 +37,6 @@ public class BrandService : IBrandService
     #endregion
 
     #region Genral Methods
-
-    public async Task<List<BrandCategory>?> GetListOfBrandCategories()
-    {
-        return await _context.BrandCategories
-                             .AsNoTracking()
-                             .Where(p=> !p.IsDelete)
-                             .ToListAsync();
-    }
 
     #endregion
 
@@ -182,7 +174,6 @@ public class BrandService : IBrandService
         brand.Yaragh = mainBrand.Yaragh;
         brand.Description = mainBrand.Description;
         brand.BrandSite = mainBrand.BrandSite;
-        brand.BrandCategorId = mainBrand.BrandCategorId;
         brand.ShowInSiteMenue = mainBrand.ShowInSiteMenue;
 
         if (brandLogo != null && brandLogo.IsImage())
@@ -292,39 +283,20 @@ public class BrandService : IBrandService
                              .FirstOrDefaultAsync();
     }
 
-    public async Task<List<ShopProductsBrandDTO>?> FillShopProductsBrandDTO(CancellationToken cancellation)
-    {
-        return await _context.BrandCategories
-                             .AsNoTracking()
-                             .Where(p=> !p.IsDelete)
-                             .Select(p=> new ShopProductsBrandDTO()
-                             {
-                                 BrandCategory = p,
-                                 MainBrands = _context.MainBrands
-                                                           .AsNoTracking()
-                                                           .Where(s=> !s.IsDelete && 
-                                                                  s.BrandCategorId == p.Id)
-                                                           .ToList(),     
-                             })
-                             .ToListAsync();
-    }
+    public Task<List<ShopProductsBrandDTO>?> FillShopProductsBrandDTO(CancellationToken cancellation)
+        => FillShopProductsBrandDTO(string.Empty, cancellation);
 
-    public async Task<List<ShopProductsBrandDTO>?> FillShopProductsBrandDTO(string brandTitle , CancellationToken cancellation)
+    public async Task<List<ShopProductsBrandDTO>?> FillShopProductsBrandDTO(string brandTitle, CancellationToken cancellation)
     {
-        return await _context.BrandCategories
-                             .AsNoTracking()
-                             .Where(p => !p.IsDelete)
-                             .Select(p => new ShopProductsBrandDTO()
-                             {
-                                 BrandCategory = p,
-                                 MainBrands = _context.MainBrands
-                                                           .AsNoTracking()
-                                                           .Where(s => !s.IsDelete &&
-                                                                  s.BrandName.Contains(brandTitle) && 
-                                                                  s.BrandCategorId == p.Id)
-                                                           .ToList(),
-                             })
-                             .ToListAsync();
+        var query = _context.MainBrands.AsNoTracking().Where(b => !b.IsDelete);
+        if (!string.IsNullOrWhiteSpace(brandTitle))
+            query = query.Where(b => b.BrandName.Contains(brandTitle.Trim()));
+        var brands = await query.OrderBy(b => b.Priority).ThenBy(b => b.Id).ToListAsync(cancellation);
+        return BrandGrouping.Groups.Select(group => new ShopProductsBrandDTO
+        {
+            Group = group,
+            MainBrands = brands.Where(group.Contains).ToList()
+        }).ToList();
     }
 
     #endregion
@@ -349,24 +321,16 @@ public class BrandService : IBrandService
     //Fill ShopBrandsDTO For SiteSide Bar
     public async Task<List<ShopBrandForMenuDTO>?> FillShopBrandsDTOForSiteSideBar(CancellationToken cancellationToken)
     {
-        return await _context.BrandCategories
-                             .AsNoTracking()
-                             .Where(p => !p.IsDelete)
-                             .Select(p => new ShopBrandForMenuDTO()
-                             {
-                                 BrandCategory = p,
-                                 ShopBrands = _context.MainBrands
-                                                      .AsNoTracking()
-                                                      .Where(s => !s.IsDelete &&
-                                                             s.BrandCategorId == p.Id)
-                                                      .Select(s=> new ShopBrandsDTO()
-                                                      {
-                                                          ShopBrandId = s.Id,   
-                                                          ShopBrandTitle = s.BrandName
-                                                      })
-                                                      .ToList()
-                             })
-                             .ToListAsync() ;
+        var groups = await FillShopProductsBrandDTO(cancellationToken);
+        return groups!.Select(group => new ShopBrandForMenuDTO
+        {
+            Group = group.Group,
+            ShopBrands = group.MainBrands.Select(brand => new ShopBrandsDTO
+            {
+                ShopBrandId = brand.Id,
+                ShopBrandTitle = brand.BrandName
+            }).ToList()
+        }).ToList();
     }
 
     //Fill List Of Brands For Filter Products 

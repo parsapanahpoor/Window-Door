@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Window.Application.Convertors;
 using Window.Application.Services.Interfaces;
 using Window.Data.Context;
 using Window.Domain.Entities.Account;
@@ -213,6 +214,7 @@ public sealed class SmsNotificationQueue(
                 }
             }
 
+            var messageToken3 = row.Token3;
             if (row.Kind is SmsNotificationKind.SubscriptionExpiringSeller or SmsNotificationKind.SubscriptionExpiredSeller)
             {
                 var parts = row.EventKey.Split(':');
@@ -228,6 +230,8 @@ public sealed class SmsNotificationQueue(
                             .SetProperty(r => r.ClaimToken, (Guid?)null).SetProperty(r => r.LeaseUntilUtc, (DateTimeOffset?)null), cancellationToken);
                     continue;
                 }
+
+                messageToken3 = eligible.End.ToShamsi();
             }
 
             string? messageId = null;
@@ -235,7 +239,7 @@ public sealed class SmsNotificationQueue(
             var failed = false;
             try
             {
-                var result = await sms.SendLookupSMS(row.RecipientMobile, row.Token1 ?? string.Empty, row.Token2, row.Token3, template);
+                var result = await sms.SendLookupSMS(row.RecipientMobile, row.Token1 ?? string.Empty, row.Token2, messageToken3, template);
                 if (result is null)
                 {
                     failed = true;
