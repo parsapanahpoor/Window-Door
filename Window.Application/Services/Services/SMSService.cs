@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Kavenegar.Core.Models;
@@ -30,15 +31,21 @@ namespace Window.Application.Services.Implementation
                 return null;
             }
 
-            using var form = new FormUrlEncodedContent(new Dictionary<string, string?>
+            var adminTemplate = new[] { "SellerRegisteredAdmin", "SellerReviewRequestedAdmin" }
+                .Select(kind => _configuration[$"SmsNotifications:{kind}:Template"]?.Trim())
+                .Any(name => !string.IsNullOrEmpty(name) && name != "Register" &&
+                    string.Equals(name, template, StringComparison.Ordinal));
+            var parameters = new Dictionary<string, string?>
             {
                 ["receptor"] = receptor,
                 ["token"] = token,
-                ["token2"] = token2,
                 ["token3"] = token3,
                 ["template"] = template,
                 ["type"] = "sms"
-            });
+            };
+            // Admin templates use the provider's multiword token. Keep OTP/reminder contracts intact.
+            parameters[adminTemplate ? "token20" : "token2"] = adminTemplate ? FormatStoreName(token2) : token2;
+            using var form = new FormUrlEncodedContent(parameters);
 
             try
             {
@@ -71,6 +78,13 @@ namespace Window.Application.Services.Implementation
             return null;
         }
 
+        private static string FormatStoreName(string? value)
+        {
+            var words = (value ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var display = words.Length <= 9 ? string.Join(" ", words)
+                : string.Join(" ", words.Take(8)) + " " + string.Join("\u200c", words.Skip(8));
+            return string.Concat(display.EnumerateRunes().Take(100));
+        }
         public async Task<SendResult?> SendSimpleSMS(string receptor, string message)
         {
             Kavenegar.KavenegarApi api = new Kavenegar.KavenegarApi(_configuration["kavenegar:apikey"]);
