@@ -1,4 +1,4 @@
-﻿@model Window.Domain.ViewModels.Site.Shop.Landing.ShopSiteBarDTO
+@model Window.Domain.ViewModels.Site.Shop.Landing.ShopSiteBarDTO
 
 
 <button class="btn-menu">
@@ -37,7 +37,7 @@
                     @foreach (var brandCategory in Model.ShopBrandsDTOs)
                     {
                         <li class="sub-menu">
-                            <a>@brandCategory.BrandCategory.CatgeoryTitle</a>
+                            <a>@brandCategory.Group.Title</a>
                             <ul>
                                 @if (brandCategory.ShopBrands != null && brandCategory.ShopBrands.Any())
                                 {

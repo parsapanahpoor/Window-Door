@@ -1,4 +1,4 @@
-﻿@model List<Window.Domain.ViewModels.Seller.ShopProduct.ShopProductsBrandDTO>
+@model List<Window.Domain.ViewModels.Seller.ShopProduct.ShopProductsBrandDTO>
 
 @{
     ViewData["Title"] = " برند محصولات";
@@ -53,12 +53,12 @@
                                         <div class="panel panel-default">
                                             <div class="panel-heading">
                                                 <h4 class="panel-title">
-                                                    <a class="accordion-toggle @((isPermissionSelected) ? "" : "collapsed")" data-toggle="collapse" href="#permission-@brandCategory.BrandCategory.Id" aria-expanded="@((isPermissionSelected) ? "true" : "false")">
-                                                        @brandCategory.BrandCategory.CatgeoryTitle
+                                                    <a class="accordion-toggle @((isPermissionSelected) ? "" : "collapsed")" data-toggle="collapse" href="#permission-@brandCategory.Group.Id" aria-expanded="@((isPermissionSelected) ? "true" : "false")">
+                                                        @brandCategory.Group.Title
                                                     </a>
                                                 </h4>
                                             </div>
-                                            <div id="permission-@brandCategory.BrandCategory.Id" class="panel-collapse collapse @((isPermissionSelected) ? "in" : "")" aria-expanded="@((isPermissionSelected) ? "true" : "false")" style="height: @((isPermissionSelected) ? "auto" : "0")">
+                                            <div id="permission-@brandCategory.Group.Id" class="panel-collapse collapse @((isPermissionSelected) ? "in" : "")" aria-expanded="@((isPermissionSelected) ? "true" : "false")" style="height: @((isPermissionSelected) ? "auto" : "0")">
                                                 <div class="panel-body" style="padding: 5px 15px 15px 15px !important">
 
                                                     @if (brandCategory.MainBrands != null && brandCategory.MainBrands.Any())

@@ -1,4 +1,4 @@
-﻿@using Window.Domain.Entities.Account
+@using Window.Domain.Entities.Account
 @using Window.Domain.ViewModels.User
 @using Window.Application.Convertors
 @using Window.Application.Extensions
@@ -35,6 +35,14 @@
                                     <input type="hidden" asp-for="Page" />
 
                                     <div class="form-row">
+                                        <div class="form-group col-md-12">
+                                            <label asp-for="RoleId"></label>
+                                            <select asp-for="RoleId" class="form-control"
+                                                    asp-items="@(new SelectList(ViewData["Roles"] as IEnumerable<Window.Domain.ViewModels.Common.SelectListViewModel>, "Id", "Title"))"
+                                                    onchange="document.getElementById('Page').value = '1'">
+                                                <option value="">همه نقش‌ها</option>
+                                            </select>
+                                        </div>
 
                                         <div class="form-group col-md-12">
                                             <label>@Localizer["نام کاربری"]</label>

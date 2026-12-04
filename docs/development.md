@@ -96,3 +96,7 @@ dotnet run --no-build --project tests/SellerDashboardChecks -c Release
 ```
 
 Set `SELLER_CHECK_BROWSER_CHANNEL=msedge` for an existing Edge installation. The runner serves the real seller controller and Razor views on loopback with in-memory service fixtures. It checks Persian and language overrides, anonymous access, seller roles and touch layout. It runs in GitHub Actions and does not use a database or send SMS.
+
+### Brand grouping and admin role regression checks
+
+Run `dotnet run --project tests/BrandRoleChecks -c Release` on Windows with local SQL Server `localhost\MSSQLSERVER2022`. The runner creates a uniquely named disposable database through EF migrations and deletes only that database in finally. It exercises real UserService/BrandService persistence with no SMS or hosted connection.

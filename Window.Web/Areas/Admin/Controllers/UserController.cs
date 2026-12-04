@@ -34,6 +34,7 @@ namespace Window.Web.Areas.Admin.Controllers
         public async Task<IActionResult> Index(FilterUserViewModel filter)
         {
             var date = DateTime.Now;
+            ViewData["Roles"] = await _userService.GetSelectRolesList();
             var a = await _userService.FilterUsers(filter);
             return View(a);
         }
