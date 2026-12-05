@@ -65,6 +65,7 @@ Ownership is resolved on the server. Employees do not receive the owner summary,
 
 - The dashboard no longer calls `CheckUserCharge`. Opening the dashboard performs no writes to `Market`, `MarketPersonalInfo` or `MarketChargeInfo`.
 - The shared factory applies the effective-expiry rule from the latest valid charge end date. An active or incomplete store whose period has ended renders as inactive on both pages without normalizing persisted state.
+- When the summary is available, the seller header badge is derived from the same effective status. An expired persisted-active store therefore shows inactive in both the main card and the header, while a genuinely active store stays active. The badge mapping does not change persisted state.
 - Renewal eligibility in the summary is a display-only read of effective coverage. The existing `CheckUserCharge`, charge-information and `BankPay` rules are unchanged; the charge page keeps its existing normalization path.
 - The management action preserves base access. Ownership is checked server-side: employees get the page with a neutral notice and no owner summary, rejection reason, cards or owner links. The owner-only account notice is no longer generated for employees, and the owner charge check is not run for employees.
 - The owner-only rejection reason is no longer placed in the page model; it exists only inside the owner summary.
@@ -74,7 +75,7 @@ Ownership is resolved on the server. Employees do not receive the owner summary,
 
 - `dotnet build Window.sln --no-restore -m:2 -t:Rebuild` after the review fixes: exit `0`, 0 errors, 1140 warnings.
 - `dotnet build tests/SellerDashboardChecks -c Release` and `dotnet build tests/SmsLoginChecks -c Release`: exit `0`, 0 errors.
-- `SELLER_CHECK_BROWSER_CHANNEL=msedge dotnet run --no-build --project tests/SellerDashboardChecks -c Release`: exit `0`. The runner covers the status matrix, expiry display, exact review message, action URLs, no `BankPay` target, management-page parity, read-only dashboard behavior, `welcome=1` independence, reload, owner/employee access, and 360px visibility.
+- `SELLER_CHECK_BROWSER_CHANNEL=msedge dotnet run --no-build --project tests/SellerDashboardChecks -c Release`: exit `0`. The runner covers the status matrix, card/header expiry parity, a genuinely active status remaining active, exact review message, action URLs, no `BankPay` target, management-page parity, read-only dashboard behavior, `welcome=1` independence, reload, owner/employee access, and 360px visibility.
 - `dotnet run --no-build --project tests/SmsLoginChecks -c Release -- "(localdb)\MSSQLLocalDB" db-only`: exit `0`. It includes the real `GetSellerStatusSummaryAsync` checks for a valid period, an expired period and an employee, plus the existing DB/outbox suite.
 - `git diff --check`: exit `0`.
 

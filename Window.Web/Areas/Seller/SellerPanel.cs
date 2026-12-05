@@ -51,8 +51,11 @@ public sealed record SellerPanel(User User, IReadOnlyList<SellerNotice> Notices,
         _ => new("Store profile incomplete", "Store status short incomplete", "correction", "fa-circle-o")
     };
 
+    private static SellerStoreStatus InactiveBadge
+        => new("Store account inactive", "Store status short inactive", "inactive", "fa-pause-circle");
+
     public static SellerPanel Create(User user, string? state, bool isMaster, ITempDataDictionary tempData,
-        StoreProfileProgress? storeProgress = null)
+        StoreProfileProgress? storeProgress = null, SellerStatusSummary? statusSummary = null)
     {
         var profile = new SellerLink("Account", "EditProfile", "Edit profile", "fa-user");
         var store = new SellerLink("SellerPersonalInfo", "PageOfManageSellerInformation", "Store information", "fa-cog");
@@ -135,9 +138,13 @@ public sealed record SellerPanel(User User, IReadOnlyList<SellerNotice> Notices,
             "DisAcctiveSellerAccount" => MarketPersonalsInfoState.DisAcctiveMarketAccount,
             _ => (MarketPersonalsInfoState?)null
         });
-        var storeStatus = isMaster
-            ? ApprovalBadge(approvalState, storeProgress?.CompletedSteps == StoreProfileProgress.TotalSteps)
-            : null;
+        SellerStoreStatus? storeStatus = null;
+        if (isMaster)
+        {
+            storeStatus = statusSummary is { IsOwner: true, Kind: SellerStatusKind.Inactive }
+                ? InactiveBadge
+                : ApprovalBadge(approvalState, storeProgress?.CompletedSteps == StoreProfileProgress.TotalSteps);
+        }
 
         return new(user, notices.OrderBy(notice => notice.Level).ToArray(), links, storeStatus, operationNotices);
     }

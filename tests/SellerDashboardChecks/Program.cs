@@ -586,12 +586,23 @@ foreach (var (fixture, kind, title, href) in new (string Fixture, string Kind, s
         await Assertions.Expect(summary).ToContainTextAsync("اصلاح کنید");
     if (fixture == "active-no-end")
         Require(!summaryHtml.Contains("تاریخ پایان اعتبار"), "active summary without an end date renders no date");
+    if (fixture == "expired-active")
+    {
+        await Assertions.Expect(headerStoreStatus).ToHaveAttributeAsync("data-status", "inactive");
+        await Assertions.Expect(headerStoreStatus.Locator(".seller-store-status-label")).ToHaveTextAsync("غیرفعال");
+        await Assertions.Expect(headerStoreStatus).ToHaveAttributeAsync("aria-label", new System.Text.RegularExpressions.Regex("غیرفعال"));
+    }
     if (fixture == "unknown")
     {
         Require(!summaryHtml.Contains("تاریخ پایان اعتبار"), "unknown summary renders no date");
         Require(!summaryHtml.Contains("شرایط فعال‌سازی"), "unknown summary does not guess payment eligibility");
     }
 }
+
+await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "master" });
+await page.GotoAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
+await Assertions.Expect(headerStoreStatus).ToHaveAttributeAsync("data-status", "active");
+await Assertions.Expect(page.Locator(".seller-status-summary")).ToHaveAttributeAsync("data-kind", "Active");
 
 Require(TestCounters.ChargeChecks == 0, "dashboard navigation reads status without calling CheckUserCharge");
 
