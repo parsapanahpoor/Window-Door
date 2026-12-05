@@ -11,6 +11,7 @@ using Window.Application.Extensions;
 using Window.Application.Generators;
 using Window.Application.Interfaces;
 using Window.Application.Security;
+using Window.Application.Services;
 using Window.Application.Services.Implementation;
 using Window.Application.Services.Interfaces;
 using Window.Application.StaticTools;
@@ -257,6 +258,37 @@ namespace Window.Application.Services.Services
                         && sample.WorkSampleImage != null && sample.WorkSampleImage.Trim() != ""),
                     market.MarketPersonalsInfoState))
                 .FirstOrDefaultAsync();
+        }
+
+        public async Task<SellerStatusSummary?> GetSellerStatusSummaryAsync(ulong userId)
+        {
+            var market = await _context.Market.AsNoTracking()
+                .Where(item => !item.IsDelete && item.UserId == userId)
+                .Select(item => new { item.Id, item.MarketPersonalsInfoState })
+                .FirstOrDefaultAsync();
+
+            // Employees share the store but never receive the owner-only status summary.
+            if (market is null) return null;
+
+            var progress = await GetStoreProfileProgressAsync(userId, market.Id);
+            var rejectNote = await _context.MarketPersonalInfo.AsNoTracking()
+                .Where(info => !info.IsDelete && info.MarketId == market.Id)
+                .Select(info => info.RejectDescription)
+                .FirstOrDefaultAsync();
+            var latestChargeEndDate = await _context.MarketChargeInfo.AsNoTracking()
+                .Where(charge => !charge.IsDelete && charge.MarketId == market.Id)
+                .OrderByDescending(charge => charge.EndDate)
+                .Select(charge => (DateTime?)charge.EndDate)
+                .FirstOrDefaultAsync();
+            var paymentAllowed = await HasMarketStateForPayAccountCharge(userId);
+
+            return SellerStatusSummaryFactory.Create(
+                true,
+                market.MarketPersonalsInfoState,
+                progress,
+                rejectNote,
+                latestChargeEndDate,
+                paymentAllowed);
         }
 
         public async Task<Market?> GetMarketByUserId(ulong userId)

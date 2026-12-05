@@ -76,4 +76,7 @@
   <data name="Store status short incomplete" xml:space="preserve"><value>ناقص</value></data>
   <data name="Store profile, links and work samples" xml:space="preserve"><value>مشخصات، لینک‌ها و نمونه‌کارها</value></data>
   <data name="Inquiry results appearances" xml:space="preserve"><value>حضور ثبت‌شده در نتایج استعلام</value></data>
+  <data name="Store information verified" xml:space="preserve"><value>اطلاعات فروشگاه تأیید شد</value></data>
+  <data name="Store inactive" xml:space="preserve"><value>فروشگاه غیرفعال است</value></data>
+  <data name="See the store status for the next step." xml:space="preserve"><value>برای قدم بعدی، وضعیت فروشگاه را در داشبورد یا مدیریت اطلاعات فروشگاه ببینید.</value></data>
 </root>

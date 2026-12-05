@@ -269,6 +269,14 @@ After each task append a concise outcome with commit/evidence, tests executed, u
 
 - Follow-up 2026-11-30: hooked the shared UpdateSellerStateAfterEditPersonalInfo (used by video and received-cheque controllers) to the review cycle/outbox inside a transaction; an open cycle is reused. db-only passes. Dedicated tests for this shared method remain open.
 
+## Seller status and next-step summary — 2026-12-05
+- Branch `codex/feature/ux-01-seller-status-next-step` from remote `develop` `4966a02fd4e230e8f5c912f5a1c70c25a3c78c5a`. The local `Window.Web/appsettings.json` modification was preserved and excluded from the task diff and patch.
+- Added `SellerStatusSummary`/`SellerStatusKind`, `SellerStatusSummaryFactory` and `ISellerService.GetSellerStatusSummaryAsync`. The summary is owner-only (`Market.UserId == userId`), derived from the market state, profile progress, rejection reason, latest charge end and existing payment eligibility.
+- Dashboard and store management render one shared `_SellerStatusSummary` partial in main content. The management action now rejects non-owners, and the old `welcome=1` block, duplicate rejection widget and generic charge paragraph were removed. The dashboard normalizes expired charges for owners with `CheckUserCharge`.
+- Seller-panel approved and inactive notices were rewritten so they no longer contradict the summary or promise immediate payment.
+- Evidence: solution build 0 errors (1140 warnings); SellerDashboardChecks built and passed with Edge, including the status matrix, responsible party, no direct `BankPay` target, management-page parity, reload/`welcome=1` independence, employee exclusion and 360px visibility; `git diff --check` passed.
+- Limits: the summary service query was not run against an isolated database; fixtures and direct factory assertions cover the rules. No migration is required. The review summary omits submission time because no trustworthy timestamp exists. See `specs/0015-seller-status-next-step/spec.md`.
+
 ## Seller SMS feature completion — 2026-11-30
 - Continued from b48c82e in the authoritative checkout. Fixed the split transaction between cheque/video saves and the controller-side review transition. Atomic command/service writes now own review/cycle/outbox; no-change saves preserve the current state. Link/work-sample additions also join the common transition transaction.
 - Added Tehran daily subscription eligibility and last-moment renewal/recipient/date rechecks, stable per-store/day keys independent of culture, contiguous coverage handling and a runnable one-pass scheduler mode. Optional IIS worker remains disabled by default.

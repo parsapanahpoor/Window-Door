@@ -29,6 +29,8 @@ namespace Window.Application.Services.Interfaces
 
         Task<StoreProfileProgress?> GetStoreProfileProgressAsync(ulong userId, ulong marketId);
 
+        Task<SellerStatusSummary?> GetSellerStatusSummaryAsync(ulong userId);
+
         Task<int?> GetMarketAccountChargeTariff(ulong userId);
 
         Task<bool> HasMarketStateForPayAccountCharge(ulong userId);

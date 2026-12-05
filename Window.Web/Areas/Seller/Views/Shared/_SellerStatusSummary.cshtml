@@ -1,0 +1,40 @@
+@model Window.Domain.ViewModels.Seller.PersonalInfo.SellerStatusSummary
+@using Window.Application.Convertors
+
+<section class="seller-status-summary" data-status="@Model.Tone" data-kind="@Model.Kind"
+         aria-labelledby="seller-status-summary-title">
+    <div class="seller-status-summary-copy">
+        <span class="seller-status-summary-eyebrow">وضعیت فروشگاه</span>
+        <h2 id="seller-status-summary-title">@Model.Title</h2>
+        <p class="seller-status-summary-message">@Model.Message</p>
+
+        @if (!string.IsNullOrWhiteSpace(Model.ResponsibleParty))
+        {
+            <p class="seller-status-summary-owner">مسئول اقدام: <strong>@Model.ResponsibleParty</strong></p>
+        }
+
+        @if (Model.RejectNote is { } rejectNote)
+        {
+            <div class="seller-status-summary-note">
+                <strong>دلیل اعلام‌شدهٔ پشتیبانی</strong>
+                <p>@rejectNote</p>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(Model.NextStepName))
+        {
+            <p class="seller-status-summary-step">قدم بعدی: <strong>@Model.NextStepName</strong></p>
+        }
+
+        @if (Model.EndDate is { } endDate)
+        {
+            <p class="seller-status-summary-date">تاریخ پایان اعتبار: <strong>@endDate.ToShamsi()</strong></p>
+        }
+
+        @if (Model.Link is { } link)
+        {
+            <a class="seller-status-summary-action"
+               asp-area="Seller" asp-controller="@link.Controller" asp-action="@link.Action">@link.Label</a>
+        }
+    </div>
+</section>
