@@ -18,7 +18,9 @@ using Window.Application.Services;
 using Window.Application.Services.Interfaces;
 using Window.Data.Context;
 using Window.Domain.Entities.Account;
+using Window.Domain.Entities.Market;
 using Window.Domain.Entities.Notification;
+using Window.Domain.ViewModels.Seller.PersonalInfo;
 using Window.Domain.ViewModels.User.Authentication;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,6 +67,80 @@ await using var fixture = new WindowDbContext(options);
 try
 {
     await fixture.Database.EnsureCreatedAsync();
+
+    var summaryConnection = new SqlConnectionStringBuilder
+    {
+        DataSource = server,
+        InitialCatalog = "Panjerehyab_SellerStatusTest_" + Guid.NewGuid().ToString("N"),
+        IntegratedSecurity = true,
+        TrustServerCertificate = true
+    }.ConnectionString;
+    var summaryOptions = new DbContextOptionsBuilder<WindowDbContext>().UseSqlServer(summaryConnection).Options;
+    await using (var summaryDb = new WindowDbContext(summaryOptions))
+    {
+        await summaryDb.Database.EnsureCreatedAsync();
+        try
+        {
+            var summaryPassword = PasswordHelper.EncodePasswordMd5("fixture-password");
+            var summaryOwner = CreateUser("09100000091", summaryPassword, confirmed: true);
+            var summaryEmployee = CreateUser("09100000092", summaryPassword, confirmed: true);
+            summaryDb.Users.AddRange(summaryOwner, summaryEmployee);
+            await summaryDb.SaveChangesAsync();
+
+            var summaryMarket = new Market
+            {
+                UserId = summaryOwner.Id,
+                MarketName = "summary-fixture",
+                MarketPersonalsInfoState = MarketPersonalsInfoState.ActiveMarketAccount,
+                ActivationTariff = 1000
+            };
+            summaryDb.Market.Add(summaryMarket);
+            await summaryDb.SaveChangesAsync();
+            summaryDb.MarketUser.AddRange(
+                new MarketUsers { UserId = summaryOwner.Id, MarketId = summaryMarket.Id, RoleId = 4 },
+                new MarketUsers { UserId = summaryEmployee.Id, MarketId = summaryMarket.Id, RoleId = 4 });
+
+            var summaryNow = DateTime.Now;
+            var summaryCharge = new MarketChargeInfo
+            {
+                MarketId = summaryMarket.Id,
+                UserId = summaryOwner.Id,
+                StartDate = summaryNow.AddDays(-10),
+                EndDate = summaryNow.AddDays(10),
+                Price = 1000,
+                CurrentAccountCharge = true
+            };
+            summaryDb.MarketChargeInfo.Add(summaryCharge);
+            await summaryDb.SaveChangesAsync();
+
+            var summaryService = new SellerService(summaryDb, null!, null!, null!, null);
+            var validSummary = await summaryService.GetSellerStatusSummaryAsync(summaryOwner.Id);
+            Check(validSummary is { Kind: SellerStatusKind.Active } && validSummary.EndDate == summaryCharge.EndDate,
+                "real summary reads a valid active subscription");
+            Check(await summaryService.GetSellerStatusSummaryAsync(summaryEmployee.Id) is null,
+                "real summary hides owner data from an employee");
+
+            summaryCharge.EndDate = summaryNow.AddDays(-1);
+            await summaryDb.SaveChangesAsync();
+            var previousMarketState = summaryMarket.MarketPersonalsInfoState;
+            var previousChargeState = summaryCharge.CurrentAccountCharge;
+            var expiredSummary = await summaryService.GetSellerStatusSummaryAsync(summaryOwner.Id);
+            Check(expiredSummary is { Kind: SellerStatusKind.Inactive }
+                && expiredSummary.Link?.Action == "MarketChargeInformation",
+                "real summary reads an expired subscription as inactive with renewal information");
+
+            await using var verifyDb = new WindowDbContext(summaryOptions);
+            var storedMarket = await verifyDb.Market.AsNoTracking().SingleAsync(item => item.Id == summaryMarket.Id);
+            var storedCharge = await verifyDb.MarketChargeInfo.AsNoTracking().SingleAsync(item => item.Id == summaryCharge.Id);
+            Check(storedMarket.MarketPersonalsInfoState == previousMarketState && storedCharge.CurrentAccountCharge == previousChargeState,
+                "reading the summary does not normalize or modify market and charge state");
+        }
+        finally
+        {
+            await summaryDb.Database.EnsureDeletedAsync();
+        }
+    }
+    Console.WriteLine("PASS: real seller status summary reads valid, expired and employee access without mutation.");
 
     var legacyPassword = PasswordHelper.EncodePasswordMd5("fixture-password");
     const string adminPhone = "09100000011";

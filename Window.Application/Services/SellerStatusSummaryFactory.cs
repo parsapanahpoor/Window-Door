@@ -11,7 +11,9 @@ public static class SellerStatusSummaryFactory
         StoreProfileProgress? progress,
         string? rejectNote,
         DateTime? latestChargeEndDate,
-        bool paymentAllowed)
+        bool paymentAllowed,
+        bool renewalAllowed,
+        DateTime now)
     {
         if (!isOwner)
             return new(SellerStatusKind.Unknown, "", "", false);
@@ -19,15 +21,19 @@ public static class SellerStatusSummaryFactory
         if (state is null || !Enum.IsDefined(state.Value))
             return Unknown();
 
+        var expired = IsExpired(latestChargeEndDate, now);
+
         return state.Value switch
         {
+            MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller when expired => Inactive(latestChargeEndDate, renewalAllowed),
             MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller => Incomplete(progress),
             MarketPersonalsInfoState.WaitingForConfirmPersonalInformations => InReview(),
             MarketPersonalsInfoState.Rejected => NeedsCorrection(rejectNote),
             MarketPersonalsInfoState.AcceptedPersonalInformation or MarketPersonalsInfoState.WaitingForPyedFromSeller
                 => paymentAllowed ? ApprovedAwaitingCharge() : ApprovedNotEligible(),
+            MarketPersonalsInfoState.ActiveMarketAccount when expired => Inactive(latestChargeEndDate, renewalAllowed),
             MarketPersonalsInfoState.ActiveMarketAccount => Active(latestChargeEndDate),
-            MarketPersonalsInfoState.DisAcctiveMarketAccount => Inactive(latestChargeEndDate, paymentAllowed),
+            MarketPersonalsInfoState.DisAcctiveMarketAccount => Inactive(latestChargeEndDate, renewalAllowed),
             _ => Unknown()
         };
     }
@@ -134,4 +140,7 @@ public static class SellerStatusSummaryFactory
 
     private static DateTime? ValidDate(DateTime? value)
         => value is { } date && date > DateTime.MinValue ? date : null;
+
+    private static bool IsExpired(DateTime? value, DateTime now)
+        => ValidDate(value) is { } date && date < now;
 }

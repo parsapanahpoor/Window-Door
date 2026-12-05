@@ -80,19 +80,22 @@ public class SellerPersonalInfoController : SellerBaseController
     public async Task<IActionResult> PageOfManageSellerInformation()
     {
         var userId = User.GetUserId();
-        if (!await _sellerService.IsSellerMaster(userId)) return Forbid();
+        var isOwner = await _sellerService.IsSellerMaster(userId);
+        ViewData["IsStoreOwner"] = isOwner;
 
-        #region Check User Charge
+        if (isOwner)
+        {
+            #region Check User Charge
 
-        var res = await _sellerService.CheckUserCharge(userId);
-        if (res == false) return NotFound();
+            var res = await _sellerService.CheckUserCharge(userId);
+            if (res == false) return NotFound();
 
-        #endregion
+            #endregion
 
-        ViewData["SellerStatusSummary"] = await _sellerService.GetSellerStatusSummaryAsync(userId);
+            ViewData["SellerStatusSummary"] = await _sellerService.GetSellerStatusSummaryAsync(userId);
+        }
 
-        var model = await _sellerService.FillInformationOfSellerStateViewModel(userId);
-        return View(model) ;
+        return View();
     }
 
     #endregion

@@ -57,7 +57,7 @@ public sealed record SellerPanel(User User, IReadOnlyList<SellerNotice> Notices,
         var profile = new SellerLink("Account", "EditProfile", "Edit profile", "fa-user");
         var store = new SellerLink("SellerPersonalInfo", "PageOfManageSellerInformation", "Store information", "fa-cog");
         var notices = new List<SellerNotice>();
-        var accountNotice = state switch
+        var accountNotice = !isMaster ? null : state switch
         {
             "NewUser" => new SellerNotice(SellerNoticeLevel.Warning, "Complete store information",
                 "Complete your store information to activate seller tools.", Action: isMaster ? store : null),

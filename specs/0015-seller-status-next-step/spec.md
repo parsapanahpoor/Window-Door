@@ -58,19 +58,30 @@ Ownership is resolved on the server. Employees do not receive the owner summary,
 - AC-4: The charge-information action targets `MarketChargeInformation`, never `BankPay`; opening it does not start a financial operation.
 - AC-5: Review state shows no payment or resend action. Rejection reason is shown only for a rejected store.
 - AC-6: Active records with or without an end date render without error or guessed dates.
-- AC-7: Employees receive neither the owner summary nor the owner management page; owner-only data is not exposed.
+- AC-7: Employees retain base access to the store management page but receive no owner summary, rejection reason, owner cards or owner actions.
 - AC-8: The primary status and action are visible at 360px without opening a menu.
+
+## Review follow-up — read-only summary and employee access
+
+- The dashboard no longer calls `CheckUserCharge`. Opening the dashboard performs no writes to `Market`, `MarketPersonalInfo` or `MarketChargeInfo`.
+- The shared factory applies the effective-expiry rule from the latest valid charge end date. An active or incomplete store whose period has ended renders as inactive on both pages without normalizing persisted state.
+- Renewal eligibility in the summary is a display-only read of effective coverage. The existing `CheckUserCharge`, charge-information and `BankPay` rules are unchanged; the charge page keeps its existing normalization path.
+- The management action preserves base access. Ownership is checked server-side: employees get the page with a neutral notice and no owner summary, rejection reason, cards or owner links. The owner-only account notice is no longer generated for employees, and the owner charge check is not run for employees.
+- The owner-only rejection reason is no longer placed in the page model; it exists only inside the owner summary.
+- Tests now assert that dashboard navigation leaves the charge-check counter at zero, while the management route still performs its existing check. The previous employee `403` assertion was replaced with a `200` access check plus DOM checks for absent owner data and actions. The real service path was exercised on disposable LocalDB for a valid period, an expired period and an employee caller, including a fresh-context assertion that the expired read did not mutate state.
 
 ## Verification
 
-- `dotnet build Window.sln --no-restore -m:2` after the change: exit `0`, 0 errors, 1140 warnings.
-- `dotnet build tests/SellerDashboardChecks -c Release`: exit `0`, 0 errors.
-- `SELLER_CHECK_BROWSER_CHANNEL=msedge dotnet run --no-build --project tests/SellerDashboardChecks -c Release`: exit `0`. The runner covers the status matrix, exact review message, action URLs, no `BankPay` target, management-page parity, `welcome=1` independence, reload, employee exclusion, charge-information navigation without payment, and 360px visibility.
+- `dotnet build Window.sln --no-restore -m:2 -t:Rebuild` after the review fixes: exit `0`, 0 errors, 1140 warnings.
+- `dotnet build tests/SellerDashboardChecks -c Release` and `dotnet build tests/SmsLoginChecks -c Release`: exit `0`, 0 errors.
+- `SELLER_CHECK_BROWSER_CHANNEL=msedge dotnet run --no-build --project tests/SellerDashboardChecks -c Release`: exit `0`. The runner covers the status matrix, expiry display, exact review message, action URLs, no `BankPay` target, management-page parity, read-only dashboard behavior, `welcome=1` independence, reload, owner/employee access, and 360px visibility.
+- `dotnet run --no-build --project tests/SmsLoginChecks -c Release -- "(localdb)\MSSQLLocalDB" db-only`: exit `0`. It includes the real `GetSellerStatusSummaryAsync` checks for a valid period, an expired period and an employee, plus the existing DB/outbox suite.
 - `git diff --check`: exit `0`.
 
 ## Evidence limits and open items
 
-- The service query and factory were exercised through fixtures and direct factory assertions; no isolated database was used. The SQL translation of the summary query is covered by the solution build only.
+- The full `SmsLoginChecks` HTTP/browser phase was not run; only its DB-only mode was used.
 - `MarketPersonalInfo` has no trustworthy submission timestamp, so the review summary intentionally omits one.
 - The summary copy is Persian by requirement; the English seller UI renders the same Persian summary text.
+- Renewal eligibility shown by the summary uses effective coverage rather than the persisted `CurrentAccountCharge` flag. Payment/renewal behavior itself is unchanged; if the owner wants the summary to mirror the stale flag instead, that is a separate product decision.
 - No migration, configuration or deployment change is required.

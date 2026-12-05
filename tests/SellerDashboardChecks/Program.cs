@@ -41,7 +41,11 @@ builder.Services.AddScoped(provider =>
     var fixture = provider.GetRequiredService<IHttpContextAccessor>().HttpContext!.Request.Headers["X-Seller-Fixture"].ToString();
     return FixtureService.Create<ISellerService>(name => name switch
     {
-        nameof(ISellerService.GetMarketByUserId) => Task.FromResult<Market?>(new Market { Id = 1, UserId = fixture == "employee" ? 2UL : 1UL }),
+        nameof(ISellerService.GetMarketByUserId) => Task.FromResult<Market?>(new Market
+        {
+            Id = 1,
+            UserId = fixture is "employee" or "employee-rejected" ? 2UL : 1UL
+        }),
         nameof(ISellerService.GetStoreProfileProgressAsync) => Task.FromResult<StoreProfileProgress?>(fixture switch
         {
             "pending" => new(false, false, false, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller),
@@ -52,7 +56,7 @@ builder.Services.AddScoped(provider =>
             "inactive" or "inactive-no-renewal" => new(true, true, true, MarketPersonalsInfoState.DisAcctiveMarketAccount),
             "needs-completion" => new(true, true, true, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller),
             "accepted" or "accepted-not-eligible" => new(true, true, true, MarketPersonalsInfoState.AcceptedPersonalInformation),
-            "employee" => throw new InvalidOperationException("Employee dashboard queried owner-only progress"),
+            "employee" or "employee-rejected" => throw new InvalidOperationException("Employee dashboard queried owner-only progress"),
             "unknown" => null,
             _ => new(true, true, true, MarketPersonalsInfoState.ActiveMarketAccount)
         }),
@@ -69,9 +73,9 @@ builder.Services.AddScoped(provider =>
                 : []
         }),
         nameof(ISellerService.UpdateSellerStateAfterEditPersonalInfo) => TestCounters.RecordReviewTransition(),
-        nameof(ISellerService.CheckUserCharge) => Task.FromResult(true),
+        nameof(ISellerService.CheckUserCharge) => TestCounters.RecordChargeCheck(),
         nameof(ISellerService.GetSellerStatusSummaryAsync) => Task.FromResult<SellerStatusSummary?>(
-            fixture == "employee" ? null : FixtureSummary(fixture)),
+            fixture is "employee" or "employee-rejected" ? null : FixtureSummary(fixture)),
         nameof(ISellerService.FillInformationOfSellerStateViewModel) => Task.FromResult(new Window.Domain.ViewModels.Seller.PersonalInfo.InformationOfSellerStateViewModel
         {
             MarketPersonalsInfoState = MarketPersonalsInfoState.ActiveMarketAccount
@@ -94,9 +98,10 @@ builder.Services.AddScoped(provider =>
             "needs-completion" => "WaitingForCompleteInfoFromSeller",
             "accepted" or "accepted-not-eligible" => "AcceptedPersonalInformation",
             "unknown" => "NewUser",
+            "employee-rejected" => "Rejected",
             _ => "ActiveSellerAccount"
         }),
-        nameof(ISellerService.IsSellerMaster) => Task.FromResult(fixture != "employee"),
+        nameof(ISellerService.IsSellerMaster) => Task.FromResult(fixture is not ("employee" or "employee-rejected")),
         nameof(ISellerService.CountInquiryAppearances) => Task.FromResult(2),
         nameof(ISellerService.CountOfTodayUserInInquiry) => Task.FromResult(12),
         nameof(ISellerService.CountOfMonthUserInInquiry) => Task.FromResult(34),
@@ -248,8 +253,17 @@ Require((await client.GetAsync("/Seller")).StatusCode == System.Net.HttpStatusCo
 var activeSummary = FixtureSummary("master");
 Require(activeSummary.Kind == SellerStatusKind.Active
     && activeSummary.Link?.Action == "FilterShopProducts"
-    && activeSummary.EndDate == new DateTime(2026, 12, 31), "active summary exposes management link and valid end date");
+    && activeSummary.EndDate > DateTime.Now, "active summary exposes management link and valid end date");
 Require(FixtureSummary("active-no-end").EndDate is null, "active summary omits a missing end date");
+var expiredActive = FixtureSummary("expired-active");
+Require(expiredActive.Kind == SellerStatusKind.Inactive
+    && expiredActive.Link?.Action == "MarketChargeInformation"
+    && expiredActive.EndDate < DateTime.Now, "an expired active period is shown as inactive with renewal information");
+var expiredIncomplete = SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller,
+    new(true, true, true, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller), null,
+    DateTime.Now.AddDays(-1), false, true, DateTime.Now);
+Require(expiredIncomplete.Kind == SellerStatusKind.Inactive,
+    "the shared expiry rule also covers an incomplete store with an expired period");
 var reviewSummary = FixtureSummary("review");
 Require(reviewSummary.Kind == SellerStatusKind.InReview && reviewSummary.Link is null
     && reviewSummary.ResponsibleParty == "پشتیبانی"
@@ -398,6 +412,7 @@ var ticketResponse = await page.GotoAsync(new Uri(baseUrl, "/Seller/Ticket/Creat
 Require(ticketResponse?.Status == 200, "create ticket route");
 await Assertions.Expect(navigation.GetByRole(AriaRole.Link, new() { Name = "پشتیبانی" })).ToHaveAttributeAsync("aria-current", "true");
 await navigation.GetByRole(AriaRole.Link, new() { Name = "داشبورد", Exact = true }).TapAsync();
+await page.WaitForLoadStateAsync(LoadState.Load);
 await Assertions.Expect(page.Locator(".seller-page-heading h1")).ToBeVisibleAsync();
 
 var more = navigation.GetByRole(AriaRole.Button, new() { Name = "بیشتر" });
@@ -534,6 +549,7 @@ foreach (var (fixture, kind, title, href) in new (string Fixture, string Kind, s
     ("accepted-not-eligible", "ApprovedNotEligible", "اطلاعات فروشگاه تأیید شد", "/Seller/Ticket/FilterTickets"),
     ("inactive", "Inactive", "فروشگاه غیرفعال است", "/Seller/SellerPersonalInfo/MarketChargeInformation"),
     ("inactive-no-renewal", "Inactive", "فروشگاه غیرفعال است", "/Seller/Ticket/FilterTickets"),
+    ("expired-active", "Inactive", "فروشگاه غیرفعال است", "/Seller/SellerPersonalInfo/MarketChargeInformation"),
     ("active-no-end", "Active", "فروشگاه فعال است", "/Seller/ShopProduct/FilterShopProducts"),
     ("unknown", "Unknown", "وضعیت فروشگاه نامشخص است", "/Seller/Ticket/FilterTickets")
 })
@@ -576,6 +592,8 @@ foreach (var (fixture, kind, title, href) in new (string Fixture, string Kind, s
         Require(!summaryHtml.Contains("شرایط فعال‌سازی"), "unknown summary does not guess payment eligibility");
     }
 }
+
+Require(TestCounters.ChargeChecks == 0, "dashboard navigation reads status without calling CheckUserCharge");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "review" });
 await page.GotoAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
@@ -634,6 +652,11 @@ foreach (var (fixture, kind, href) in new[]
         await Assertions.Expect(manageAction).ToHaveAttributeAsync("href", href);
     Require(!(await manageSummary.InnerHTMLAsync()).Contains("BankPay"), $"{fixture} management summary never links directly to payment");
 }
+Require(TestCounters.ChargeChecks > 0, "the existing store management route still performs its charge check");
+Require(await page.Locator("a[href='/Seller/SellerPersonalInfo/ManagePersonalInfoLink']").CountAsync() >= 1,
+    "owner management page keeps the profile edit action");
+Require(await page.Locator("a[href='/Seller/SellerPersonalInfo/MarketChargeInformation']").CountAsync() >= 1,
+    "owner management page keeps the charge information action");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 var chargeInfoResponse = await page.GotoAsync(new Uri(baseUrl, "/Seller/SellerPersonalInfo/MarketChargeInformation").AbsoluteUri);
@@ -651,8 +674,32 @@ Require(mobileActionBox is { Height: >= 44, Width: <= 360 }, "status action is t
 Require(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"), "status summary has no horizontal overflow at 360px");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "employee" });
-var employeeManage = await page.APIRequest.GetAsync(managePath, new() { Headers = new Dictionary<string, string> { ["X-Seller-Fixture"] = "employee" } });
-Require(employeeManage.Status == 403, "employee cannot open the owner store management page");
+var employeeManage = await page.GotoAsync(managePath);
+Require(employeeManage?.Status == 200, "employee retains base access to the store management page");
+await Assertions.Expect(page.Locator(".seller-status-summary")).ToHaveCountAsync(0);
+await Assertions.Expect(page.Locator(".seller-empty")).ToContainTextAsync("مخصوص مالک فروشگاه");
+foreach (var ownerHref in new[]
+{
+    "/Seller/SellerPersonalInfo/ManagePersonalInfoLink",
+    "/Seller/SellerPersonalInfo/MarketChargeInformation",
+    "/Seller/SellerPersonalInfo/EditAndCreateVideos",
+    "/Seller/SellerChequeInfo/AddOrEditSellerChequeInfo"
+})
+    await Assertions.Expect(page.Locator($"a[href='{ownerHref}']")).ToHaveCountAsync(0);
+Require(!(await page.ContentAsync()).Contains("اصلاح کنید"), "employee response does not contain the owner rejection reason");
+
+await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "employee-rejected" });
+var employeeRejectedDashboard = await page.GotoAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
+Require(employeeRejectedDashboard?.Status == 200, "employee dashboard remains available with a rejected owner store");
+await Assertions.Expect(page.Locator(".seller-status-summary")).ToHaveCountAsync(0);
+await Assertions.Expect(headerStoreStatus).ToHaveCountAsync(0);
+Require(!(await page.ContentAsync()).Contains("نیاز به اصلاح"), "employee dashboard does not expose the owner review state");
+var employeeRejectedManage = await page.GotoAsync(managePath);
+Require(employeeRejectedManage?.Status == 200, "employee retains base store management access for a rejected owner store");
+await Assertions.Expect(page.Locator(".seller-status-summary")).ToHaveCountAsync(0);
+Require(!(await page.ContentAsync()).Contains("اصلاح کنید"), "employee management page does not expose the owner rejection reason");
+Require(await page.Locator("a[href='/Seller/SellerPersonalInfo/ManagePersonalInfoLink']").CountAsync() == 0,
+    "employee management page does not expose owner edit actions");
 
 await page.SetViewportSizeAsync(320, 720);
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "master" });
@@ -910,32 +957,37 @@ Console.WriteLine("PASS: seller dashboard/UI checks, responsive profile, store-s
 
 static SellerStatusSummary FixtureSummary(string fixture)
 {
+    var now = DateTime.Now;
     var active = new StoreProfileProgress(true, true, true, MarketPersonalsInfoState.ActiveMarketAccount);
+    var future = now.AddDays(10);
+    var past = now.AddDays(-1);
     return fixture switch
     {
         "pending" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller,
-            new(false, false, false, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller), null, null, false),
+            new(false, false, false, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller), null, null, false, false, now),
         "setup-links" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller,
-            new(true, false, false, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller), null, null, false),
+            new(true, false, false, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller), null, null, false, false, now),
         "setup-sample" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller,
-            new(true, true, false, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller), null, null, false),
+            new(true, true, false, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller), null, null, false, false, now),
         "needs-completion" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller,
-            new(true, true, true, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller), null, null, false),
+            new(true, true, true, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller), null, null, false, false, now),
         "review" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
-            new(true, true, true, MarketPersonalsInfoState.WaitingForConfirmPersonalInformations), null, null, false),
+            new(true, true, true, MarketPersonalsInfoState.WaitingForConfirmPersonalInformations), null, null, false, false, now),
         "rejected" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.Rejected,
-            new(true, true, true, MarketPersonalsInfoState.Rejected), "اصلاح کنید", null, false),
+            new(true, true, true, MarketPersonalsInfoState.Rejected), "اصلاح کنید", null, false, false, now),
         "accepted" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.AcceptedPersonalInformation,
-            new(true, true, true, MarketPersonalsInfoState.AcceptedPersonalInformation), null, null, true),
+            new(true, true, true, MarketPersonalsInfoState.AcceptedPersonalInformation), null, null, true, false, now),
         "accepted-not-eligible" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.AcceptedPersonalInformation,
-            new(true, true, true, MarketPersonalsInfoState.AcceptedPersonalInformation), null, null, false),
+            new(true, true, true, MarketPersonalsInfoState.AcceptedPersonalInformation), null, null, false, false, now),
         "inactive" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.DisAcctiveMarketAccount,
-            new(true, true, true, MarketPersonalsInfoState.DisAcctiveMarketAccount), null, new DateTime(2026, 11, 1), true),
+            new(true, true, true, MarketPersonalsInfoState.DisAcctiveMarketAccount), null, past, false, true, now),
         "inactive-no-renewal" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.DisAcctiveMarketAccount,
-            new(true, true, true, MarketPersonalsInfoState.DisAcctiveMarketAccount), null, null, false),
-        "active-no-end" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.ActiveMarketAccount, active, null, null, false),
-        "unknown" => SellerStatusSummaryFactory.Create(true, null, null, null, null, false),
-        _ => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.ActiveMarketAccount, active, null, new DateTime(2026, 12, 31), true)
+            new(true, true, true, MarketPersonalsInfoState.DisAcctiveMarketAccount), null, past, false, false, now),
+        "expired-active" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.ActiveMarketAccount,
+            active, null, past, false, true, now),
+        "active-no-end" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.ActiveMarketAccount, active, null, null, false, false, now),
+        "unknown" => SellerStatusSummaryFactory.Create(true, null, null, null, null, false, false, now),
+        _ => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.ActiveMarketAccount, active, null, future, false, false, now)
     };
 }
 
@@ -965,10 +1017,17 @@ public class FixtureService : DispatchProxy
 public static class TestCounters
 {
     public static int SaveSubmissions;
+    public static int ChargeChecks;
 
     public static Task<bool> RecordSaveSubmission()
     {
         Interlocked.Increment(ref SaveSubmissions);
+        return Task.FromResult(true);
+    }
+
+    public static Task<bool> RecordChargeCheck()
+    {
+        Interlocked.Increment(ref ChargeChecks);
         return Task.FromResult(true);
     }
 

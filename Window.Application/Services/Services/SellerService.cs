@@ -280,7 +280,14 @@ namespace Window.Application.Services.Services
                 .OrderByDescending(charge => charge.EndDate)
                 .Select(charge => (DateTime?)charge.EndDate)
                 .FirstOrDefaultAsync();
+            var now = DateTime.Now;
+            var hasActiveCoverage = latestChargeEndDate is { } end && end > DateTime.MinValue && end >= now;
             var paymentAllowed = await HasMarketStateForPayAccountCharge(userId);
+
+            // Display-only rule: the summary treats a covered period as current without
+            // normalizing the market or charge records. Payment/renewal actions keep their
+            // existing rules and normalization paths.
+            var renewalAllowed = !hasActiveCoverage;
 
             return SellerStatusSummaryFactory.Create(
                 true,
@@ -288,7 +295,9 @@ namespace Window.Application.Services.Services
                 progress,
                 rejectNote,
                 latestChargeEndDate,
-                paymentAllowed);
+                paymentAllowed,
+                renewalAllowed,
+                now);
         }
 
         public async Task<Market?> GetMarketByUserId(ulong userId)

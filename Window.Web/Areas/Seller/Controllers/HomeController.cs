@@ -48,7 +48,6 @@ namespace Window.Web.Areas.Seller.Controllers
 
             if (market.UserId == userId)
             {
-                await _sellerService.CheckUserCharge(userId);
                 ViewData["StoreProfileProgress"] = await _sellerService.GetStoreProfileProgressAsync(userId, market.Id);
                 ViewData["SellerStatusSummary"] = await _sellerService.GetSellerStatusSummaryAsync(userId);
             }

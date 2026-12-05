@@ -1,5 +1,4 @@
-﻿@model Window.Domain.ViewModels.Seller.PersonalInfo.InformationOfSellerStateViewModel
-@using Window.Domain.ViewModels.Seller.PersonalInfo
+﻿@using Window.Domain.ViewModels.Seller.PersonalInfo
 @using Window.Domain.Enums
 @using Window.Application.StaticTools
 @using Window.Domain.ViewModels.Common
@@ -26,12 +25,21 @@
 <div class="row">
     <div class="col-lg-12 col-sm-12 col-xs-12">
 
-        @if (ViewData["SellerStatusSummary"] is SellerStatusSummary statusSummary && statusSummary.IsOwner)
+        @if (ViewData["IsStoreOwner"] is not true)
         {
-            <partial name="_SellerStatusSummary" model="statusSummary" />
+            <div class="seller-empty" role="status">
+                <strong>این بخش مخصوص مالک فروشگاه است.</strong>
+                <p>اطلاعات و اقدام‌های فروشگاه فقط برای مالک نمایش داده می‌شود.</p>
+            </div>
         }
+        else
+        {
+            if (ViewData["SellerStatusSummary"] is SellerStatusSummary statusSummary && statusSummary.IsOwner)
+            {
+                <partial name="_SellerStatusSummary" model="statusSummary" />
+            }
 
-        <div class="row">
+            <div class="row">
 
                 <div class="col-lg-6 col-sm-6 col-xs-12">
                     <div class="databox databox-lg radius-bordered databox-shadowed databox-graded">
@@ -117,7 +125,8 @@
                 </div>
             </div>
 
-        </div>
+            </div>
+        }
 
     </div>
 </div>
