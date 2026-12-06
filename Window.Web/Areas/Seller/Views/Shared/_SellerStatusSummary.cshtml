@@ -31,6 +31,11 @@
             <p class="seller-status-summary-date">تاریخ پایان اعتبار: <strong>@endDate.ToShamsi()</strong></p>
         }
 
+        @if (Model.SubmittedAt is { } submittedAt)
+        {
+            <p class="seller-status-summary-date">زمان ارسال برای بررسی: <strong>@submittedAt.ToLocalTime().ToShamsi() ساعت @submittedAt.ToLocalTime().ToString("HH:mm")</strong></p>
+        }
+
         @if (Model.Link is { } link)
         {
             <a class="seller-status-summary-action"

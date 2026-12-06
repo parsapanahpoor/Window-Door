@@ -13,7 +13,8 @@ public static class SellerStatusSummaryFactory
         DateTime? latestChargeEndDate,
         bool paymentAllowed,
         bool renewalAllowed,
-        DateTime now)
+        DateTime now,
+        DateTime? reviewSubmittedAt = null)
     {
         if (!isOwner)
             return new(SellerStatusKind.Unknown, "", "", false);
@@ -27,7 +28,7 @@ public static class SellerStatusSummaryFactory
         {
             MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller when expired => Inactive(latestChargeEndDate, renewalAllowed),
             MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller => Incomplete(progress),
-            MarketPersonalsInfoState.WaitingForConfirmPersonalInformations => InReview(),
+            MarketPersonalsInfoState.WaitingForConfirmPersonalInformations => InReview(reviewSubmittedAt),
             MarketPersonalsInfoState.Rejected => NeedsCorrection(rejectNote),
             MarketPersonalsInfoState.AcceptedPersonalInformation or MarketPersonalsInfoState.WaitingForPyedFromSeller
                 => paymentAllowed ? ApprovedAwaitingCharge() : ApprovedNotEligible(),
@@ -76,12 +77,13 @@ public static class SellerStatusSummaryFactory
             Link: new("SellerPersonalInfo", "ListOfPersonalInfo", "مشاهده و ویرایش اطلاعات"));
     }
 
-    private static SellerStatusSummary InReview() => new(
+    private static SellerStatusSummary InReview(DateTime? submittedAt) => new(
         SellerStatusKind.InReview,
         "در انتظار بررسی پشتیبانی",
         "اطلاعات فروشگاه در انتظار بررسی پشتیبانی است. در این مرحله اقدامی از طرف شما لازم نیست.",
         true,
-        ResponsibleParty: "پشتیبانی");
+        ResponsibleParty: "پشتیبانی",
+        SubmittedAt: submittedAt);
 
     private static SellerStatusSummary NeedsCorrection(string? rejectNote) => new(
         SellerStatusKind.NeedsCorrection,

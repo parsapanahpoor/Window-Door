@@ -594,6 +594,7 @@ foreach (var (fixture, kind, title, href) in new (string Fixture, string Kind, s
     {
         await Assertions.Expect(summary).ToContainTextAsync("در این مرحله اقدامی از طرف شما لازم نیست.");
         await Assertions.Expect(summary).ToContainTextAsync("مسئول اقدام: پشتیبانی");
+        await Assertions.Expect(summary).ToContainTextAsync("زمان ارسال برای بررسی");
     }
     if (fixture == "pending")
         await Assertions.Expect(summary).ToContainTextAsync("مسئول اقدام: شما");
@@ -740,11 +741,76 @@ await Assertions.Expect(page.Locator(".seller-document img[ImageFile='1']")).ToH
     new System.Text.RegularExpressions.Regex("national\\.jpg"));
 await Assertions.Expect(page.Locator(".seller-link-row")).ToHaveCountAsync(0);
 await Assertions.Expect(page.Locator(".seller-work-sample-row")).ToHaveCountAsync(0);
-await page.Locator(".seller-profile-save").ClickAsync();
+await page.SetViewportSizeAsync(1440, 900);
+await Assertions.Expect(page.Locator(".seller-wizard-actions")).ToBeVisibleAsync();
+await Assertions.Expect(page.Locator("[data-wizard-target]")).ToHaveCountAsync(3);
+await page.SetViewportSizeAsync(360, 800);
+await Assertions.Expect(page.Locator(".seller-wizard-actions")).ToBeVisibleAsync();
+await page.EvaluateAsync("document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight");
+var wizardActionBox = await page.Locator(".seller-wizard-actions").BoundingBoxAsync();
+var wizardNavigationBox = await page.Locator(".seller-navigation").BoundingBoxAsync();
+var lastDocumentBox = await page.Locator(".seller-document").Last.BoundingBoxAsync();
+Require(wizardActionBox is not null && wizardNavigationBox is not null
+    && wizardActionBox.Y >= 0 && wizardActionBox.Y + wizardActionBox.Height <= wizardNavigationBox.Y,
+    "sticky wizard actions stay above the mobile navigation");
+Require(lastDocumentBox is not null && lastDocumentBox.Y + lastDocumentBox.Height <= wizardActionBox!.Y,
+    "sticky wizard actions do not cover the last document field");
+await page.EvaluateAsync("document.scrollingElement.scrollTop = 0");
+await Assertions.Expect(page.Locator("[data-wizard-target]")).ToHaveCountAsync(3);
+await Assertions.Expect(page.Locator("[data-wizard-target='info']")).ToHaveAttributeAsync("aria-current", "step");
+await Assertions.Expect(page.Locator("[data-wizard-prev]")).ToBeHiddenAsync();
+await Assertions.Expect(page.Locator("[data-wizard-next]")).ToBeVisibleAsync();
+await Assertions.Expect(page.Locator("[data-wizard-submit]")).ToBeVisibleAsync();
+await page.Locator("#CompanyName").FillAsync("نام حفظ‌شدهٔ مرحله");
+await page.Locator("[data-wizard-next]").ClickAsync();
+await Assertions.Expect(page.Locator("[data-wizard-step='links']")).ToBeVisibleAsync();
+await Assertions.Expect(page.Locator("[data-wizard-step='info']")).ToBeHiddenAsync();
+await Assertions.Expect(page.Locator("[data-wizard-target='links']")).ToHaveAttributeAsync("aria-current", "step");
+await page.Locator("[data-wizard-submit]").ClickAsync();
+await Assertions.Expect(page.Locator("#sellerSubmitReviewModal")).ToBeVisibleAsync();
+await page.Locator("#sellerSubmitReviewModal .modal-footer [data-dismiss=modal]").ClickAsync();
+await Assertions.Expect(page.Locator("#sellerSubmitReviewModal")).ToBeHiddenAsync();
+await Assertions.Expect(page.Locator("[data-wizard-step='links']")).ToBeVisibleAsync();
+await page.Locator("[data-wizard-next]").ClickAsync();
+await Assertions.Expect(page.Locator("[data-wizard-step='samples']")).ToBeVisibleAsync();
+await Assertions.Expect(page.Locator("[data-wizard-next]")).ToBeHiddenAsync();
+await page.Locator("[data-wizard-submit]").ClickAsync();
+await Assertions.Expect(page.Locator("#sellerSubmitReviewModal")).ToBeVisibleAsync();
+await page.Locator("#sellerSubmitReviewModal .modal-footer [data-dismiss=modal]").ClickAsync();
+await Assertions.Expect(page.Locator("#sellerSubmitReviewModal")).ToBeHiddenAsync();
+await Assertions.Expect(page.Locator("[data-wizard-step='samples']")).ToBeVisibleAsync();
+await page.Locator("[data-wizard-prev]").ClickAsync();
+await page.Locator("[data-wizard-prev]").ClickAsync();
+await Assertions.Expect(page.Locator("[data-wizard-step='info']")).ToBeVisibleAsync();
+await Assertions.Expect(page.Locator("#CompanyName")).ToHaveValueAsync("نام حفظ‌شدهٔ مرحله");
+var documentInput = page.Locator("#ImageOfNationalCode");
+await documentInput.SetInputFilesAsync(new FilePayload
+{
+    Name = "draft-national.png",
+    MimeType = "image/png",
+    Buffer = new byte[] { 137, 80, 78, 71 }
+});
+await page.Locator("[data-wizard-next]").ClickAsync();
+await page.Locator("[data-wizard-prev]").ClickAsync();
+Require(await documentInput.EvaluateAsync<int>("input => input.files.length") == 1,
+    "selected document survives moving between steps");
+await documentInput.SetInputFilesAsync(Array.Empty<FilePayload>());
+await page.Locator("[data-wizard-submit]").ClickAsync();
+await Assertions.Expect(page.Locator("#sellerSubmitReviewModal")).ToBeVisibleAsync();
+await Assertions.Expect(page.Locator("#sellerSubmitReviewTitle")).ToHaveTextAsync("ارسال نهایی اطلاعات");
+await Assertions.Expect(page.Locator("#sellerSubmitReviewModal .modal-body")).ToContainTextAsync("آیا می‌خواهی پرونده را برای بررسی پشتیبانی ارسال کنی؟");
+await Assertions.Expect(page.Locator("#sellerSubmitReviewModal .modal-body")).ToContainTextAsync("لینک‌ها و نمونه‌کارها اختیاری");
+await page.Locator("#sellerSubmitReviewModal .modal-footer [data-dismiss=modal]").ClickAsync();
+await Assertions.Expect(page.Locator("#sellerSubmitReviewModal")).ToBeHiddenAsync();
 await Assertions.Expect(page).ToHaveURLAsync(ownerProfilePath);
+Require(await page.Locator(".seller-operation-notices").CountAsync() == 0, "cancelling the confirmation does not submit the profile");
+await page.Locator("[data-wizard-submit]").ClickAsync();
+await page.Locator("#sellerSubmitReviewConfirm").ClickAsync();
+await page.WaitForURLAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
+await Assertions.Expect(page.Locator(".seller-operation-notices")).ToContainTextAsync("پرونده برای بررسی پشتیبانی ارسال شد");
+await page.GotoAsync(ownerProfilePath);
 await Assertions.Expect(page.Locator(".seller-document img[ImageFile='1']")).ToHaveAttributeAsync("src",
     new System.Text.RegularExpressions.Regex("national\\.jpg"));
-await Assertions.Expect(page.Locator(".seller-operation-notices")).ToContainTextAsync("تغییرات اطلاعات فروشگاه ذخیره شد");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 await page.GotoAsync(managePath);
@@ -907,14 +973,17 @@ Require(await page.Locator(".seller-profile .seller-field-requirement.is-optiona
 await Assertions.Expect(page.Locator("#ImageOfNationalCode")).ToBeVisibleAsync();
 var workSampleRow = page.Locator(".seller-work-sample-row");
 var sellerLinkRow = page.Locator(".seller-link-row");
+await page.Locator("[data-wizard-target='samples']").ClickAsync();
 await Assertions.Expect(workSampleRow).ToHaveCountAsync(1);
 await Assertions.Expect(workSampleRow).ToContainTextAsync("پنجرهٔ دوجدارهٔ نمونه");
 await Assertions.Expect(page.Locator(".seller-sample-placeholder")).ToBeVisibleAsync();
+await page.Locator("[data-wizard-target='links']").ClickAsync();
 await Assertions.Expect(sellerLinkRow).ToContainTextAsync("وب‌سایت فروشگاه");
 await Assertions.Expect(sellerLinkRow).ToContainTextAsync("https://example.test");
 await Assertions.Expect(page.Locator(".seller-related-add")).ToHaveCountAsync(2);
 await Assertions.Expect(page.Locator(".seller-table-delete")).ToHaveCountAsync(2);
-var openWorkSample = page.Locator(".seller-related-add").First;
+var openWorkSample = page.Locator("[data-wizard-step='samples'] .seller-related-add");
+await page.Locator("[data-wizard-target='samples']").ClickAsync();
 await openWorkSample.PressAsync("Enter");
 await Assertions.Expect(page.Locator("#NormalModal")).ToBeVisibleAsync();
 await Assertions.Expect(page.Locator("#NormalModalTitle")).ToHaveTextAsync("افزودن نمونه‌کار");
@@ -926,6 +995,7 @@ await Assertions.Expect(page.Locator("#WorkSampleTitle")).ToBeFocusedAsync();
 await page.Keyboard.PressAsync("Escape");
 await Assertions.Expect(page.Locator("#NormalModal")).ToBeHiddenAsync();
 await Assertions.Expect(openWorkSample).ToBeFocusedAsync();
+await page.Locator("[data-wizard-target='info']").ClickAsync();
 var standaloneSamplePage = await page.APIRequest.GetAsync(new Uri(baseUrl, "/Seller/SellerPersonalInfo/AddWorkSample").AbsoluteUri);
 Require(standaloneSamplePage.Status == 404, "work sample creation has no standalone page");
 var profileNotice = page.Locator("main .seller-notices");
@@ -948,13 +1018,15 @@ foreach (var width in new[] { 320, 390, 1440 })
 
 await page.Locator("#CompanyName").FillAsync("نام آزمایشی");
 await page.Locator("#CityId").SelectOptionAsync("");
-await page.EvaluateAsync("document.querySelector('form.seller-profile-card').submit()");
+await page.EvaluateAsync("document.getElementById('SubmitForReview').value='true'; document.querySelector('form.seller-profile-card').submit()");
 await Assertions.Expect(page.Locator("[data-valmsg-for=CityId]")).ToContainTextAsync("شهر");
+await Assertions.Expect(page.Locator("[data-wizard-step='info']")).ToBeVisibleAsync();
+await Assertions.Expect(page.Locator("[data-wizard-target='info']")).ToHaveAttributeAsync("aria-current", "step");
 await Assertions.Expect(page.Locator("#CompanyName")).ToHaveValueAsync("نام آزمایشی");
 await page.Locator("#CityId").SelectOptionAsync("3");
-await page.Locator(".seller-profile-save").ClickAsync();
-await Assertions.Expect(page).ToHaveURLAsync(profilePath);
-await Assertions.Expect(operationNotices).ToContainTextAsync("تغییرات اطلاعات فروشگاه ذخیره شد");
+await page.EvaluateAsync("document.getElementById('SubmitForReview').value='true'; document.querySelector('form.seller-profile-card').submit()");
+await page.WaitForURLAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
+await Assertions.Expect(operationNotices).ToContainTextAsync("پرونده برای بررسی پشتیبانی ارسال شد");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "employee" });
 Require((await page.APIRequest.GetAsync(profilePath, new() { Headers = new Dictionary<string, string> { ["X-Seller-Fixture"] = "employee" } })).Status == 403, "employee cannot open the owner profile");
@@ -968,7 +1040,7 @@ await page.Locator("#ImageCompanyLogo").SetInputFilesAsync(new FilePayload
     MimeType = "image/png",
     Buffer = System.Text.Encoding.UTF8.GetBytes("not an image")
 });
-await page.Locator(".seller-profile-save").ClickAsync();
+await page.EvaluateAsync("document.getElementById('SubmitForReview').value='true'; document.querySelector('form.seller-profile-card').submit()");
 await Assertions.Expect(page.Locator("[role=alert].validation-summary-errors")).ToContainTextAsync("JPG یا PNG");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "needs-completion" });
@@ -1073,7 +1145,7 @@ static SellerStatusSummary FixtureSummary(string fixture)
         "needs-completion" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller,
             new(true, true, true, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller), null, null, false, false, now),
         "review" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
-            new(true, true, true, MarketPersonalsInfoState.WaitingForConfirmPersonalInformations), null, null, false, false, now),
+            new(true, true, true, MarketPersonalsInfoState.WaitingForConfirmPersonalInformations), null, null, false, false, now, now.AddMinutes(-5)),
         "rejected" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.Rejected,
             new(true, true, true, MarketPersonalsInfoState.Rejected), "اصلاح کنید", null, false, false, now),
         "accepted" => SellerStatusSummaryFactory.Create(true, MarketPersonalsInfoState.AcceptedPersonalInformation,

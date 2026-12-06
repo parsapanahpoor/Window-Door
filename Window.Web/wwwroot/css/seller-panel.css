@@ -1220,6 +1220,119 @@ body.seller-shell {
     }
 }
 
+/* ---------------------------------------------------------------------------
+   Three-step seller profile wizard
+   --------------------------------------------------------------------------- */
+
+.seller-shell .seller-profile-wizard {
+    padding-block-end: 140px;
+}
+
+.seller-shell .seller-wizard-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-block-end: 16px;
+}
+
+.seller-shell .seller-wizard-step {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    min-height: 48px;
+    padding: 8px 12px;
+    border: 1px solid var(--seller-border);
+    border-radius: var(--seller-panel-radius-sm);
+    background: var(--seller-surface);
+    color: var(--seller-ink);
+    font-size: var(--seller-text-small);
+    font-weight: 600;
+    text-align: start;
+}
+
+.seller-shell .seller-wizard-step[aria-current="step"] {
+    border-color: var(--seller-accent);
+    background: var(--seller-accent-soft);
+    color: var(--seller-accent-dark);
+    box-shadow: inset 0 0 0 1px var(--seller-accent);
+}
+
+.seller-shell .seller-wizard-actions {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 1010;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px clamp(12px, 3vw, 24px);
+    border-block-start: 1px solid var(--seller-border);
+    background: var(--seller-glass-surface);
+    box-shadow: 0 -6px 20px var(--seller-shadow);
+    backdrop-filter: blur(10px);
+}
+
+.seller-shell .seller-wizard-actions button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 14px;
+    border-radius: var(--seller-panel-radius-sm);
+    font-size: var(--seller-text-body);
+    font-weight: 600;
+}
+
+.seller-shell .seller-wizard-secondary {
+    border: 1px solid var(--seller-border);
+    background: var(--seller-surface);
+    color: var(--seller-ink);
+}
+
+.seller-shell .seller-wizard-primary {
+    border: 1px solid transparent;
+    background: linear-gradient(135deg, #2c5488, #1d3a63);
+    color: #fffdf6;
+}
+
+.seller-shell .seller-wizard-actions button:is(:hover, :focus) {
+    filter: brightness(1.05);
+}
+
+.seller-shell .seller-wizard-actions button:focus-visible {
+    outline: 2px solid var(--seller-accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+    .seller-shell .seller-wizard-actions {
+        bottom: var(--seller-navigation-height, 62px);
+    }
+}
+
+@media (max-width: 480px) {
+    .seller-shell .seller-profile-wizard {
+        padding-block-end: 180px;
+    }
+
+    .seller-shell .seller-wizard-steps {
+        grid-template-columns: 1fr;
+    }
+
+    .seller-shell .seller-wizard-actions {
+        padding: 8px 12px;
+    }
+
+    .seller-shell .seller-wizard-actions button {
+        flex: 1 1 45%;
+    }
+
+    .seller-shell .seller-wizard-primary {
+        flex-basis: 100%;
+    }
+}
+
 .seller-shell .profile-container {
     overflow: hidden;
     border: 1px solid var(--seller-border);

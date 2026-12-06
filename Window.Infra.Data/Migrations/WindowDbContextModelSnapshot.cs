@@ -1058,6 +1058,9 @@ namespace Window.Infra.Data.Migrations
                     b.Property<Guid?>("ReviewCycleId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("ReviewSubmittedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<decimal?>("RoleId")
                         .HasColumnType("decimal(20,0)");
 

@@ -51,19 +51,23 @@ UX-01 was not merged into `develop` when this task started. This branch is based
 - `FillOwnerPersonalInfoViewModel` is used only by the owner `ListOfPersonalInfo` read and the post-error refill. It checks ownership and includes the initial `WaitingForCompleteInfoFromSeller` state. Opening the form is read-only.
 - The old `FillListOfPersonalInfoViewModel` and all admin/site/test consumers are unchanged, so their visible data scope does not expand.
 
-## WF-01 findings (not changed)
+## WF-01 follow-up
 
-1. Optional link/work-sample saves call `SellerReviewTransition.ApplyAsync` (`AddSellerLinksFromSeller`, `AddSellerWorkSample`, `AddSellerWorkSampleInModal`). Adding an optional section therefore moves the store to `WaitingForConfirmPersonalInformations` and queues an admin notification.
-2. Initial save redirects to `AddSellerPersonalLinks`, so the first screen after saving is an optional section.
-3. Saving the edit form still runs the existing review transition. Opening or reading the saved profile does not. Changing submission/review timing remains WF-01 scope.
-4. The legacy read remains filtered for admin/site/test consumers. Owner visibility is provided by a separate owner-scoped method rather than widening those flows.
+The open WF-01 items from this task are resolved in spec 0018:
+
+1. Optional link/work-sample/video/cheque saves no longer transition a `WaitingForCompleteInfoFromSeller` or `Rejected` profile.
+2. Initial profile save now redirects to the three-step owner profile page.
+3. Opening/reading the saved profile is read-only; only explicit submission changes review state, cycle and time.
+4. The legacy read remains filtered for admin/site/test consumers; owner visibility uses `FillOwnerPersonalInfoViewModel`.
+
+Active-store re-review policy remains WF-04 scope.
 
 ## Verification
 
 - `dotnet build Window.sln --no-restore -m:2`: exit `0`, 0 errors.
 - `dotnet build tests/SellerDashboardChecks -c Release` and `dotnet build tests/SmsLoginChecks -c Release`: exit `0`.
 - `SELLER_CHECK_BROWSER_CHANNEL=msedge dotnet run --no-build --project tests/SellerDashboardChecks -c Release`: exit `0`. Covers field labels, initial validation/preservation, edit optional files, saved-profile wording and badge, completion checklist, the management «مشاهده و ویرایش اطلاعات» link to a populated form, saving without replacement, owner/employee separation, UX-01 summary consistency and 360px layout.
-- `dotnet run --no-build --project tests/SmsLoginChecks -c Release -- "(localdb)\MSSQLLocalDB" db-only`: exit `0`. Real checks: owner reads the `WaitingForCompleteInfoFromSeller` profile with documents and no links/work samples; the legacy read remains filtered; employee read is null; opening the profile does not change state or create outbox rows; saving without replacement keeps document names and the existing review transition.
+- `dotnet run --no-build --project tests/SmsLoginChecks -c Release -- "(localdb)\MSSQLLocalDB" db-only`: exit `0`. Real checks: owner reads the `WaitingForCompleteInfoFromSeller` profile with documents and no links/work samples; the legacy read remains filtered; employee read is null; opening the profile does not change state or create outbox rows; saving without replacement keeps document names and remains a draft until explicit submission (spec 0018).
 - `git diff --check`: exit `0`.
 
 ## Limits

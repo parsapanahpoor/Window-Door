@@ -18,10 +18,11 @@
 @section Scripts {
     <script src="~/lib/Custom/SellerPersonalInfo.js" asp-append-version="true"></script>
     <script src="~/js/seller-profile.js" asp-append-version="true"></script>
+    <script src="~/js/seller-profile-wizard.js" asp-append-version="true"></script>
     <partial name="_JqueryValidation" />
 }
 
-<div class="seller-profile">
+<div class="seller-profile seller-profile-wizard" data-initial-step="@(ViewData["WizardStep"] as string ?? "info")">
     @if (Model.MarketPersonalsInfoState == MarketPersonalsInfoState.Rejected && !string.IsNullOrWhiteSpace(Model.RejectedNote))
     {
         <section class="seller-profile-card seller-profile-feedback">
@@ -30,7 +31,21 @@
         </section>
     }
 
-    <form asp-action="UpdateSellerPersonlInfo" method="post" enctype="multipart/form-data" class="seller-profile-card">
+    <nav class="seller-wizard-steps" aria-label="مراحل تکمیل پرونده">
+        <button type="button" class="seller-wizard-step" data-wizard-target="info" aria-current="step">
+            <span>۱. اطلاعات و مدارک</span><span class="seller-field-requirement is-required">الزامی</span>
+        </button>
+        <button type="button" class="seller-wizard-step" data-wizard-target="links">
+            <span>۲. لینک‌های ارتباطی</span><span class="seller-field-requirement is-optional">اختیاری</span>
+        </button>
+        <button type="button" class="seller-wizard-step" data-wizard-target="samples">
+            <span>۳. نمونه‌کارها</span><span class="seller-field-requirement is-optional">اختیاری</span>
+        </button>
+    </nav>
+
+    <form asp-action="UpdateSellerPersonlInfo" method="post" enctype="multipart/form-data"
+          class="seller-profile-card seller-wizard-section" id="seller-profile-form" data-wizard-step="info">
+        <input type="hidden" name="SubmitForReview" id="SubmitForReview" value="false" />
         <h2>مشخصات فروشگاه</h2>
         <p>فیلدهای دارای نشان «الزامی» باید تکمیل شوند. فایل‌های موجود حفظ می‌شوند؛ انتخاب فایل جدید اختیاری است و فقط برای تغییر تصویر لازم است.</p>
         <p>لینک‌ها و نمونه‌کارها بخش‌های اختیاری پروفایل هستند و در همین صفحه قابل مدیریت‌اند.</p>
@@ -146,11 +161,10 @@
                 <span asp-validation-for="ImageCompanyLogo" class="text-danger"></span>
             </div>
         </div>
-        <button type="submit" class="btn btn-primary seller-profile-save">ذخیرهٔ تغییرات</button>
     </form>
 
 
-    <section class="seller-profile-card seller-related-card" aria-labelledby="seller-work-samples-title">
+    <section class="seller-profile-card seller-related-card seller-wizard-section" data-wizard-step="samples" aria-labelledby="seller-work-samples-title">
         <header class="seller-related-header">
             <div class="seller-related-heading-copy">
                 <span class="seller-related-icon" aria-hidden="true"><i class="fa fa-briefcase"></i></span>
@@ -212,7 +226,7 @@
         }
     </section>
 
-    <section class="seller-profile-card seller-related-card" aria-labelledby="seller-links-title">
+    <section class="seller-profile-card seller-related-card seller-wizard-section" data-wizard-step="links" aria-labelledby="seller-links-title">
         <header class="seller-related-header">
             <div class="seller-related-heading-copy">
                 <span class="seller-related-icon seller-links-icon" aria-hidden="true"><i class="fa fa-link"></i></span>
@@ -264,4 +278,32 @@
             </div>
         }
     </section>
+
+    <div class="seller-wizard-actions" role="group" aria-label="اقدامات تکمیل پرونده">
+        <button type="button" class="seller-wizard-secondary" data-wizard-prev hidden>مرحلهٔ قبل</button>
+        <button type="button" class="seller-wizard-secondary" data-wizard-next>مرحلهٔ بعدی</button>
+        <button type="button" class="seller-wizard-primary" data-wizard-submit>ارسال نهایی اطلاعات</button>
+    </div>
+
+    <div class="modal fade" id="sellerSubmitReviewModal" tabindex="-1" role="dialog"
+         aria-labelledby="sellerSubmitReviewTitle">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <button type="button" class="close" data-dismiss="modal" aria-label="بستن">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                    <h4 class="modal-title" id="sellerSubmitReviewTitle">ارسال نهایی اطلاعات</h4>
+                </div>
+                <div class="modal-body">
+                    <p>آیا می‌خواهی پرونده را برای بررسی پشتیبانی ارسال کنی؟</p>
+                    <p>لینک‌ها و نمونه‌کارها اختیاری هستند و نبودشان مانع ارسال نیست.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-default" data-dismiss="modal">انصراف</button>
+                    <button type="button" class="btn btn-primary" id="sellerSubmitReviewConfirm">تأیید و ارسال</button>
+                </div>
+            </div>
+        </div>
+    </div>
     </div>

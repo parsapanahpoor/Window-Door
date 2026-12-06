@@ -24,7 +24,8 @@ public sealed record SellerStatusSummary(
     string? NextStepName = null,
     SellerStatusLink? Link = null,
     DateTime? EndDate = null,
-    string? RejectNote = null)
+    string? RejectNote = null,
+    DateTime? SubmittedAt = null)
 {
     public string Tone => Kind switch
     {

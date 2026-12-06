@@ -78,7 +78,7 @@ namespace Window.Application.Services.Interfaces
 
         Task<bool> AddSellerWorkSampleInModal(AddSellerWorkSampleViewModel workSample);
 
-        Task<UpdateSellerPersonalInfoResul> UpdateSellerPersonalInfoFromSellerPanel(ListOfPersonalInfoViewModel info, ulong userId);
+        Task<UpdateSellerPersonalInfoResul> UpdateSellerPersonalInfoFromSellerPanel(ListOfPersonalInfoViewModel info, ulong userId, bool submitForReview = false);
 
         Task<ListOfSellersInfoViewModel> FilterPersonalInfo(ListOfSellersInfoViewModel filter);
 

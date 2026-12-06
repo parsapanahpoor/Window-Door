@@ -43,32 +43,8 @@ public class SellerPersonalInfoController : SellerBaseController
 
     public async Task<IActionResult> ManagePersonalInfoLink()
     {
-        #region Is User Fill All Of Datas
-
-        if (await _sellerService.IsUserFillAllOfPersonalInfoFiles(User.GetUserId()))
-        {
+        if (await _sellerService.IsExistSellerPersonalInformations(User.GetUserId()))
             return RedirectToAction(nameof(ListOfPersonalInfo));
-        }
-
-        #endregion
-
-        #region Is User Fill Just Personal Info
-
-        if (await _sellerService.IsUserJustFillUserPersonalInfo(User.GetUserId()))
-        {
-            return RedirectToAction(nameof(AddSellerPersonalLinks));
-        }
-
-        #endregion
-
-        #region Is User Just Fill Seller Personal Links 
-
-        if (await _sellerService.IsUserJustFillUserPersonalLinks(User.GetUserId()))
-        {
-            return RedirectToAction(nameof(AddSellerWorkSampleTitle));
-        }
-
-        #endregion
 
         return RedirectToAction(nameof(AddPersonalInfo));
     }
@@ -112,7 +88,7 @@ public class SellerPersonalInfoController : SellerBaseController
 
         if (await _sellerService.IsExistSellerPersonalInformations(User.GetUserId()))
         {
-            return RedirectToAction();
+            return RedirectToAction(nameof(ListOfPersonalInfo));
         }
 
         #endregion
@@ -129,7 +105,7 @@ public class SellerPersonalInfoController : SellerBaseController
 
         if (await _sellerService.IsExistSellerPersonalInformations(User.GetUserId()))
         {
-            return RedirectToAction();
+            return RedirectToAction(nameof(ListOfPersonalInfo));
         }
 
         #endregion
@@ -181,8 +157,8 @@ public class SellerPersonalInfoController : SellerBaseController
         switch (result)
         {
             case AddSellerPersonalInfoResul.Success:
-                TempData[SuccessMessage] = "عملیات با موفقیت انجام شده است .";
-                return RedirectToAction(nameof(AddSellerPersonalLinks));
+                TempData[SuccessMessage] = "اطلاعات و مدارک فروشگاه ذخیره شد.";
+                return RedirectToAction(nameof(ListOfPersonalInfo));
 
             case AddSellerPersonalInfoResul.Faild:
                 ModelState.AddModelError(string.Empty, "ذخیرهٔ اطلاعات ممکن نشد. دوباره تلاش کنید.");
@@ -473,10 +449,11 @@ public class SellerPersonalInfoController : SellerBaseController
     #region Update Seller Personal Info 
 
     [HttpPost , ValidateAntiForgeryToken]
-    public async Task<IActionResult> UpdateSellerPersonlInfo(ListOfPersonalInfoViewModel model)
+    public async Task<IActionResult> UpdateSellerPersonlInfo(ListOfPersonalInfoViewModel model, bool submitForReview = false)
     {
         var userId = User.GetUserId();
         if (!await _sellerService.IsSellerMaster(userId)) return Forbid();
+        ViewData["WizardStep"] = "info";
 
         // This view model is shared with the admin panel. Only validate fields the seller can edit.
         string[] editableFields =
@@ -519,16 +496,22 @@ public class SellerPersonalInfoController : SellerBaseController
 
         if (ModelState.IsValid)
         {
-            var result = await _sellerService.UpdateSellerPersonalInfoFromSellerPanel(model, userId);
+            var result = await _sellerService.UpdateSellerPersonalInfoFromSellerPanel(model, userId, submitForReview);
             if (result == UpdateSellerPersonalInfoResul.Success)
             {
+                if (submitForReview)
+                {
+                    TempData[SuccessMessage] = "پرونده برای بررسی پشتیبانی ارسال شد.";
+                    return RedirectToAction("Index", "Home", new { area = "Seller" });
+                }
+
                 TempData[SuccessMessage] = "تغییرات اطلاعات فروشگاه ذخیره شد.";
                 return RedirectToAction(nameof(ListOfPersonalInfo));
             }
             if (result == UpdateSellerPersonalInfoResul.ImagesNotFound)
                 ModelState.AddModelError(string.Empty, "تصاویر انتخاب‌شده باید فایل معتبر JPG یا PNG باشند.");
             else
-                TempData[ErrorMessage] = "ذخیرهٔ تغییرات ممکن نشد. دوباره تلاش کنید.";
+                ModelState.AddModelError(string.Empty, "ذخیره یا ارسال تغییرات ممکن نشد. دوباره تلاش کنید.");
         }
 
         var saved = await _sellerService.FillOwnerPersonalInfoViewModel(userId);

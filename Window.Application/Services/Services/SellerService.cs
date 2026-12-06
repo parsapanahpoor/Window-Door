@@ -273,7 +273,7 @@ namespace Window.Application.Services.Services
         {
             var market = await _context.Market.AsNoTracking()
                 .Where(item => !item.IsDelete && item.UserId == userId)
-                .Select(item => new { item.Id, item.MarketPersonalsInfoState })
+                .Select(item => new { item.Id, item.MarketPersonalsInfoState, item.ReviewSubmittedAtUtc })
                 .FirstOrDefaultAsync();
 
             // Employees share the store but never receive the owner-only status summary.
@@ -306,7 +306,8 @@ namespace Window.Application.Services.Services
                 latestChargeEndDate,
                 paymentAllowed,
                 renewalAllowed,
-                now);
+                now,
+                market.ReviewSubmittedAtUtc);
         }
 
         public async Task<Market?> GetMarketByUserId(ulong userId)
@@ -1161,7 +1162,7 @@ namespace Window.Application.Services.Services
             return true;
         }
 
-        public async Task<UpdateSellerPersonalInfoResul> UpdateSellerPersonalInfoFromSellerPanel(ListOfPersonalInfoViewModel info, ulong userId)
+        public async Task<UpdateSellerPersonalInfoResul> UpdateSellerPersonalInfoFromSellerPanel(ListOfPersonalInfoViewModel info, ulong userId, bool submitForReview = false)
         {
             #region Data Validations
 
@@ -1177,8 +1178,21 @@ namespace Window.Application.Services.Services
             #region Get Personal Info 
 
             await using var reviewTransaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            if (submitForReview)
+            {
+                await _context.Database.ExecuteSqlRawAsync(
+                    "SELECT 1 FROM [Market] WITH (UPDLOCK, ROWLOCK) WHERE [UserId] = {0} AND [IsDelete] = 0",
+                    new object[] { userId });
+            }
+
             var sellerPersonalInfo = await _context.MarketPersonalInfo.Include(p => p.Market).FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete && !p.Market.IsDelete && p.Market.UserId == userId);
             if (sellerPersonalInfo == null) return UpdateSellerPersonalInfoResul.NotFound;
+
+            // A retry after a successful submit in the same cycle is idempotent.
+            if (submitForReview
+                && sellerPersonalInfo.Market.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                && sellerPersonalInfo.Market.ReviewCycleId != null)
+                return UpdateSellerPersonalInfoResul.Success;
 
             #endregion
 
@@ -1204,12 +1218,8 @@ namespace Window.Application.Services.Services
                 || sellerPersonalInfo.StateId != info.StateId
                 || replacements.Any(image => image.File != null);
 
-            if (!hasChanges)
+            if (!hasChanges && !submitForReview)
                 return UpdateSellerPersonalInfoResul.Success;
-
-            var wasWaitingForReview = sellerPersonalInfo.Market.MarketPersonalsInfoState
-                == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-            var isNewReviewCycle = !wasWaitingForReview || sellerPersonalInfo.Market.ReviewCycleId is null;
 
             #endregion
 
@@ -1221,17 +1231,12 @@ namespace Window.Application.Services.Services
             sellerPersonalInfo.Resume = info.Resume;
             sellerPersonalInfo.PeriodTimesOfWork = info.PeriodTimesOfWork;
             sellerPersonalInfo.WorkAddress = info.WorkAddress;
-            sellerPersonalInfo.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
             sellerPersonalInfo.SellerType = info.SellerType;
             sellerPersonalInfo.CountryId = info.CountryId;
             sellerPersonalInfo.CityId = info.CityId;
             sellerPersonalInfo.StateId = info.StateId;
 
             #endregion
-
-            sellerPersonalInfo.Market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-            if (isNewReviewCycle)
-                sellerPersonalInfo.Market.ReviewCycleId = Guid.NewGuid();
 
             var newImages = new List<string>();
 
@@ -1248,13 +1253,8 @@ namespace Window.Application.Services.Services
                 }
                 await _context.SaveChangesAsync();
 
-                if (isNewReviewCycle && _smsNotifications is not null
-                    && sellerPersonalInfo.Market.ReviewCycleId is Guid reviewCycle)
-                {
-                    await SellerReviewNotifier.TryEnqueueAsync(_context, _smsNotifications,
-                        sellerPersonalInfo.Market.Id, reviewCycle, sellerPersonalInfo.Market.MarketName);
-                    await _context.SaveChangesAsync();
-                }
+                await SellerReviewTransition.ApplyAsync(_context, _smsNotifications, userId, force: submitForReview);
+                await _context.SaveChangesAsync();
 
                 await reviewTransaction.CommitAsync();
             }
