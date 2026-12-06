@@ -250,7 +250,16 @@ namespace Window.Application.Services.Services
             return _context.Market.AsNoTracking()
                 .Where(market => market.Id == marketId && market.UserId == userId && !market.IsDelete)
                 .Select(market => new StoreProfileProgress(
-                    _context.MarketPersonalInfo.Any(info => info.MarketId == market.Id && info.UserId == userId && !info.IsDelete),
+                    _context.MarketPersonalInfo.Any(info => info.MarketId == market.Id && info.UserId == userId && !info.IsDelete
+                        && info.NationalCode > 0
+                        && info.CompanyName != null && info.CompanyName.Trim() != ""
+                        && info.Resume != null && info.Resume.Trim() != ""
+                        && info.PeriodTimesOfWork != null && info.PeriodTimesOfWork.Trim() != ""
+                        && info.WorkAddress != null && info.WorkAddress.Trim() != ""
+                        && info.CountryId != null && info.StateId != null && info.CityId != null
+                        && info.CompanyLogo != null && info.CompanyLogo.Trim() != ""
+                        && info.PhotoOfBusinessLicense != null && info.PhotoOfBusinessLicense.Trim() != ""
+                        && info.PhotoOfNationalCode != null && info.PhotoOfNationalCode.Trim() != ""),
                     _context.MarketLinks.Any(link => link.MarketId == market.Id && link.UserId == userId && !link.IsDelete
                         && link.LinkTitle != null && link.LinkTitle.Trim() != "" && link.LinkValue != null && link.LinkValue.Trim() != ""),
                     _context.MarketWorkSamle.Any(sample => sample.MarketId == market.Id && sample.UserId == userId && !sample.IsDelete

@@ -32,57 +32,58 @@
 
     <form asp-action="UpdateSellerPersonlInfo" method="post" enctype="multipart/form-data" class="seller-profile-card">
         <h2>مشخصات فروشگاه</h2>
-        <p>اطلاعات ثبت‌شده را می‌توانید ویرایش کنید. برای حفظ تصاویر قبلی، فایل جدیدی انتخاب نکنید.</p>
+        <p>فیلدهای دارای نشان «الزامی» باید تکمیل شوند. فایل‌های موجود حفظ می‌شوند؛ انتخاب فایل جدید اختیاری است و فقط برای تغییر تصویر لازم است.</p>
+        <p>لینک‌ها و نمونه‌کارها بخش‌های اختیاری پروفایل هستند و در همین صفحه قابل مدیریت‌اند.</p>
         <div asp-validation-summary="All" class="text-danger" role="alert"></div>
         <div class="seller-profile-fields">
             <div>
-                <label asp-for="NationalCode"></label>
+                <label asp-for="NationalCode"></label><span class="seller-field-requirement is-required">الزامی</span>
                 <input asp-for="NationalCode" class="form-control" type="text" inputmode="numeric" dir="ltr" />
                 <span asp-validation-for="NationalCode" class="text-danger"></span>
             </div>
             <div>
-                <label asp-for="SellerType">نوع فروشنده</label>
+                <label asp-for="SellerType">نوع فروشنده</label><span class="seller-field-requirement is-optional">اختیاری</span>
                 <select asp-for="SellerType" class="form-control" asp-items="Html.GetEnumSelectList<Window.Domain.Enums.SellerType.SellerType>()"></select>
                 <span asp-validation-for="SellerType" class="text-danger"></span>
             </div>
             <div>
-                <label asp-for="CompanyName"></label>
+                <label asp-for="CompanyName"></label><span class="seller-field-requirement is-required">الزامی</span>
                 <input asp-for="CompanyName" class="form-control" />
                 <span asp-validation-for="CompanyName" class="text-danger"></span>
             </div>
             <div>
-                <label asp-for="PeriodTimesOfWork"></label>
+                <label asp-for="PeriodTimesOfWork"></label><span class="seller-field-requirement is-required">الزامی</span>
                 <input asp-for="PeriodTimesOfWork" class="form-control" />
                 <span asp-validation-for="PeriodTimesOfWork" class="text-danger"></span>
             </div>
             <div>
-                <label asp-for="CountryId"></label>
+                <label asp-for="CountryId"></label><span class="seller-field-requirement is-required">الزامی</span>
                 <select asp-for="CountryId" class="form-control" asp-items="@(new SelectList((IEnumerable<SelectListViewModel>)ViewData["Countries"], "Id", "Title"))">
                     <option value="">انتخاب کنید</option>
                 </select>
                 <span asp-validation-for="CountryId" class="text-danger"></span>
             </div>
             <div>
-                <label asp-for="StateId"></label>
+                <label asp-for="StateId"></label><span class="seller-field-requirement is-required">الزامی</span>
                 <select asp-for="StateId" class="form-control" asp-items="@(new SelectList((IEnumerable<SelectListViewModel>)ViewData["States"], "Id", "Title"))">
                     <option value="">انتخاب کنید</option>
                 </select>
                 <span asp-validation-for="StateId" class="text-danger"></span>
             </div>
             <div>
-                <label asp-for="CityId"></label>
+                <label asp-for="CityId"></label><span class="seller-field-requirement is-required">الزامی</span>
                 <select asp-for="CityId" class="form-control" asp-items="@(new SelectList((IEnumerable<SelectListViewModel>)ViewData["Cities"], "Id", "Title"))">
                     <option value="">انتخاب کنید</option>
                 </select>
                 <span asp-validation-for="CityId" class="text-danger"></span>
             </div>
             <div class="seller-profile-wide">
-                <label asp-for="Resume"></label>
+                <label asp-for="Resume"></label><span class="seller-field-requirement is-required">الزامی</span>
                 <textarea asp-for="Resume" class="form-control" rows="3"></textarea>
                 <span asp-validation-for="Resume" class="text-danger"></span>
             </div>
             <div class="seller-profile-wide">
-                <label asp-for="WorkAddress"></label>
+                <label asp-for="WorkAddress"></label><span class="seller-field-requirement is-required">الزامی</span>
                 <textarea asp-for="WorkAddress" class="form-control" rows="3"></textarea>
                 <span asp-validation-for="WorkAddress" class="text-danger"></span>
             </div>
@@ -93,7 +94,7 @@
             <div class="seller-document">
                 <label asp-for="ImageOfNationalCode" class="seller-document-title">
                     <i class="fa fa-id-card-o" aria-hidden="true"></i> عکس کارت ملی
-                </label>
+                </label><span class="seller-field-requirement is-optional">اختیاری در ویرایش</span>
                 <div class="seller-document-preview">
                     <img src="@(string.IsNullOrEmpty(Model.PhotoOfNationalCode) ? null : FilePaths.SellerInfoPath + Model.PhotoOfNationalCode)"
                          alt="عکس کارت ملی" ImageFile="1" />
@@ -111,7 +112,7 @@
             <div class="seller-document">
                 <label asp-for="ImageOfBusinessLicense" class="seller-document-title">
                     <i class="fa fa-file-text-o" aria-hidden="true"></i> عکس جواز کسب
-                </label>
+                </label><span class="seller-field-requirement is-optional">اختیاری در ویرایش</span>
                 <div class="seller-document-preview">
                     <img src="@(string.IsNullOrEmpty(Model.PhotoOfBusinessLicense) ? null : FilePaths.SellerInfoPath + Model.PhotoOfBusinessLicense)"
                          alt="عکس جواز کسب" ImageFile="2" />
@@ -129,7 +130,7 @@
             <div class="seller-document">
                 <label asp-for="ImageCompanyLogo" class="seller-document-title">
                     <i class="fa fa-picture-o" aria-hidden="true"></i> لوگوی شرکت
-                </label>
+                </label><span class="seller-field-requirement is-optional">اختیاری در ویرایش</span>
                 <div class="seller-document-preview">
                     <img src="@(string.IsNullOrEmpty(Model.CompanyLogo) ? null : FilePaths.SellerInfoPath + Model.CompanyLogo)"
                          alt="لوگوی شرکت" ImageFile="3" />

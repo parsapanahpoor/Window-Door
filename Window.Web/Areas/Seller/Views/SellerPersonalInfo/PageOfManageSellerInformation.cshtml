@@ -39,6 +39,37 @@
                 <partial name="_SellerStatusSummary" model="statusSummary" />
             }
 
+            if (ViewData["StoreProfileProgress"] is StoreProfileProgress profileProgress)
+            {
+                <section class="seller-profile-completion" aria-labelledby="seller-profile-completion-title">
+                    <div class="seller-profile-completion-head">
+                        <div>
+                            <h2 id="seller-profile-completion-title">وضعیت تکمیل پرونده</h2>
+                            <p>این بخش بر اساس دادهٔ ذخیره‌شده نمایش داده می‌شود.</p>
+                        </div>
+                        <strong>@profileProgress.Percent٪ تکمیل پروفایل</strong>
+                    </div>
+                    <ul class="seller-profile-completion-list">
+                        <li data-state="@(profileProgress.HasProfile ? "complete" : "pending")">
+                            <span><strong>اطلاعات و مدارک</strong><small>الزامی برای ذخیرهٔ فرم</small></span>
+                            <span>@(profileProgress.HasProfile ? "ذخیره شده" : "باقی‌مانده")</span>
+                        </li>
+                        <li data-state="@(profileProgress.HasLinks ? "complete" : "pending")">
+                            <span><strong>لینک‌های ارتباطی</strong><small>بخش اختیاری پروفایل</small></span>
+                            <span>@(profileProgress.HasLinks ? "ثبت شده" : "ثبت نشده")</span>
+                        </li>
+                        <li data-state="@(profileProgress.HasWorkSample ? "complete" : "pending")">
+                            <span><strong>نمونه‌کارها</strong><small>بخش اختیاری پروفایل</small></span>
+                            <span>@(profileProgress.HasWorkSample ? "ثبت شده" : "ثبت نشده")</span>
+                        </li>
+                    </ul>
+                    <p class="seller-profile-completion-note">
+                        درصد تکمیل پروفایل شامل بخش‌های اختیاری است و معیار تأیید یا آمادگی ارسال پرونده نیست.
+                        وضعیت بررسی پشتیبانی جدا از این درصد، در کارت وضعیت بالا نمایش داده می‌شود.
+                    </p>
+                </section>
+            }
+
             <div class="row">
 
                 <div class="col-lg-6 col-sm-6 col-xs-12">

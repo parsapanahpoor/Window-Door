@@ -28,7 +28,7 @@ Out of scope: registration, admin review, tariffs, payment, activation, renewal,
 | Server condition | Owner-facing result | Action |
 | --- | --- | --- |
 | Incomplete store, no saved profile | Mobile is confirmed and the panel is available; documents and activation follow | `ManagePersonalInfoLink` |
-| Incomplete store with saved profile | Seller's turn; show the determined next section | `AddSellerPersonalLinks`, `AddSellerWorkSampleTitle` or `ListOfPersonalInfo` |
+| Incomplete store with saved profile | Seller's turn; required information is saved and optional profile sections remain (refined by spec 0017) | `ManagePersonalInfoLink` |
 | `WaitingForConfirmPersonalInformations` | Exact review message; no payment or resend action; no submission time without valid data | None |
 | `Rejected` | Show the stored admin reason if present | `ManagePersonalInfoLink` |
 | `AcceptedPersonalInformation` / `WaitingForPyedFromSeller` and payment allowed | Verified; open charge conditions, not payment | `MarketChargeInformation` |

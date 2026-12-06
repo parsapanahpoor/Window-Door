@@ -55,21 +55,25 @@ public static class SellerStatusSummaryFactory
                 Link: new("SellerPersonalInfo", "ManagePersonalInfoLink", "تکمیل اطلاعات فروشگاه"));
         }
 
-        var (nextAction, nextLabel) = progress switch
+        var nextLabel = progress switch
         {
-            { HasLinks: false } => ("AddSellerPersonalLinks", "لینک‌های ارتباطی فروشگاه"),
-            { HasWorkSample: false } => ("AddSellerWorkSampleTitle", "نمونه‌کارهای فروشگاه"),
-            _ => ("ListOfPersonalInfo", "بازبینی و ارسال اطلاعات")
+            { HasLinks: false } => "بخش اختیاری: لینک‌های ارتباطی",
+            { HasWorkSample: false } => "بخش اختیاری: نمونه‌کارها",
+            _ => "بازبینی اطلاعات"
         };
+
+        var message = progress.HasLinks && progress.HasWorkSample
+            ? "اطلاعات الزامی و بخش‌های اختیاری پروفایل ذخیره شده‌اند. می‌توانید اطلاعات را بازبینی کنید."
+            : "اطلاعات و مدارک الزامی ذخیره شده‌اند. لینک‌ها و نمونه‌کارها بخش‌های اختیاری پروفایل هستند و نبودشان مانع ذخیرهٔ فرم اطلاعات و مدارک نیست.";
 
         return new(
             SellerStatusKind.Incomplete,
-            "اطلاعات فروشگاه ناقص است",
-            "نوبت شماست. اطلاعات فروشگاه را کامل کنید تا برای بررسی پشتیبانی ارسال شود.",
+            "اطلاعات الزامی ذخیره شد",
+            message,
             true,
             ResponsibleParty: "شما",
             NextStepName: nextLabel,
-            Link: new("SellerPersonalInfo", nextAction, "ادامهٔ تکمیل اطلاعات"));
+            Link: new("SellerPersonalInfo", "ManagePersonalInfoLink", "ادامهٔ تکمیل اطلاعات"));
     }
 
     private static SellerStatusSummary InReview() => new(

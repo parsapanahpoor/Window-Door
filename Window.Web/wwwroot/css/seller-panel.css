@@ -1090,6 +1090,136 @@ body.seller-shell {
     .seller-shell .seller-status-summary-action { width: 100%; }
 }
 
+/* ---------------------------------------------------------------------------
+   Required/optional fields and profile completion checklist
+   --------------------------------------------------------------------------- */
+
+.seller-shell .seller-field-requirement {
+    display: inline-block;
+    margin-inline-start: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: var(--seller-text-meta);
+    font-weight: 600;
+    line-height: 1.7;
+    vertical-align: middle;
+}
+
+.seller-shell .seller-field-requirement.is-required {
+    border: 1px solid #e3b2a7;
+    background: #ffe9e2;
+    color: #8c1938;
+}
+
+.seller-shell .seller-field-requirement.is-optional {
+    border: 1px solid #cfd6df;
+    background: #f1f4f8;
+    color: #44536a;
+}
+
+.seller-shell .seller-profile-completion {
+    margin-block-end: 16px;
+    padding: clamp(14px, 3vw, 20px);
+    border: 1px solid var(--seller-border);
+    border-radius: var(--seller-panel-radius);
+    background: var(--seller-surface);
+    box-shadow: 0 8px 22px var(--seller-shadow);
+}
+
+.seller-shell .seller-profile-completion-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+
+.seller-shell .seller-profile-completion-head h2 {
+    margin: 0;
+    color: var(--seller-ink);
+    font-size: var(--seller-text-section);
+    font-weight: 700;
+}
+
+.seller-shell .seller-profile-completion-head p {
+    margin-block-start: 4px;
+    color: var(--seller-muted);
+    font-size: var(--seller-text-small);
+}
+
+.seller-shell .seller-profile-completion-head > strong {
+    color: var(--seller-accent-dark);
+    font-size: var(--seller-text-card);
+    white-space: nowrap;
+}
+
+.seller-shell .seller-profile-completion-list {
+    display: grid;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.seller-shell .seller-profile-completion-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid #e7dfd2;
+    border-radius: var(--seller-panel-radius-sm);
+    background: #fffcf5;
+}
+
+.seller-shell .seller-profile-completion-list li > span:first-child {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.seller-shell .seller-profile-completion-list strong {
+    color: var(--seller-ink);
+    font-size: var(--seller-text-body);
+}
+
+.seller-shell .seller-profile-completion-list small {
+    color: var(--seller-muted);
+    font-size: var(--seller-text-meta);
+}
+
+.seller-shell .seller-profile-completion-list li > span:last-child {
+    flex: 0 0 auto;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: var(--seller-text-meta);
+    font-weight: 600;
+}
+
+.seller-shell .seller-profile-completion-list li[data-state="complete"] > span:last-child {
+    background: #e9f7ee;
+    color: #1c4c35;
+}
+
+.seller-shell .seller-profile-completion-list li[data-state="pending"] > span:last-child {
+    background: #fff2ce;
+    color: #68401e;
+}
+
+.seller-shell .seller-profile-completion-note {
+    margin-block-start: 12px;
+    color: var(--seller-muted);
+    font-size: var(--seller-text-small);
+    line-height: 1.8;
+}
+
+@media (max-width: 480px) {
+    .seller-shell .seller-profile-completion-list li {
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+}
+
 .seller-shell .profile-container {
     overflow: hidden;
     border: 1px solid var(--seller-border);

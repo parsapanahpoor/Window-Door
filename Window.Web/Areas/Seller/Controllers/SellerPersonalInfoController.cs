@@ -93,6 +93,9 @@ public class SellerPersonalInfoController : SellerBaseController
             #endregion
 
             ViewData["SellerStatusSummary"] = await _sellerService.GetSellerStatusSummaryAsync(userId);
+            var market = await _sellerService.GetMarketByUserId(userId);
+            if (market != null)
+                ViewData["StoreProfileProgress"] = await _sellerService.GetStoreProfileProgressAsync(userId, market.Id);
         }
 
         return View();
@@ -133,9 +136,35 @@ public class SellerPersonalInfoController : SellerBaseController
 
         #region Model State Valid
 
+        if (info.CountryId == 0)
+            ModelState.AddModelError(nameof(info.CountryId), "کشور را انتخاب کنید.");
+        if (info.StateId == 0)
+            ModelState.AddModelError(nameof(info.StateId), "استان را انتخاب کنید.");
+        if (info.CityId == 0)
+            ModelState.AddModelError(nameof(info.CityId), "شهر را انتخاب کنید.");
+        if (info.NationalCode <= 0)
+            ModelState.AddModelError(nameof(info.NationalCode), "کد ملی را وارد کنید.");
+
+        void ValidateRequiredImage(IFormFile? file, string key, string label)
+        {
+            if (file is null)
+            {
+                ModelState.Remove(key);
+                ModelState.AddModelError(key, $"{label} الزامی است؛ لطفاً فایل را دوباره انتخاب کنید.");
+            }
+            else if (!file.IsImage())
+            {
+                ModelState.Remove(key);
+                ModelState.AddModelError(key, $"{label} باید فایل JPG یا PNG باشد.");
+            }
+        }
+
+        ValidateRequiredImage(info.PhotoOfBusinessLicense, nameof(info.PhotoOfBusinessLicense), "عکس جواز کسب");
+        ValidateRequiredImage(info.PhotoOfNationalCode, nameof(info.PhotoOfNationalCode), "عکس کارت ملی");
+        ValidateRequiredImage(info.CompanyLogo, nameof(info.CompanyLogo), "لوگوی شرکت");
+
         if (!ModelState.IsValid)
         {
-            TempData[ErrorMessage] = "اطلاعات وارد شده صحیح نمی باشد .";
             ViewData["Countries"] = await _stateService.GetAllCountries();
             ViewData["States"] = await _stateService.GetStateChildren(info.CountryId);
             ViewData["Cities"] = await _stateService.GetStateChildren(info.StateId);
@@ -156,11 +185,11 @@ public class SellerPersonalInfoController : SellerBaseController
                 return RedirectToAction(nameof(AddSellerPersonalLinks));
 
             case AddSellerPersonalInfoResul.Faild:
-                TempData[ErrorMessage] = "عملیات با شکست انجام شده است .";
+                ModelState.AddModelError(string.Empty, "ذخیرهٔ اطلاعات ممکن نشد. دوباره تلاش کنید.");
                 break;
 
             case AddSellerPersonalInfoResul.ImagesNotFound:
-                TempData[ErrorMessage] = "تصاویر در خواستی باید وارد شوند .";
+                ModelState.AddModelError(string.Empty, "تصاویر انتخاب‌شده باید فایل معتبر JPG یا PNG باشند.");
                 break;
         };
 
@@ -477,6 +506,17 @@ public class SellerPersonalInfoController : SellerBaseController
             SetFieldError(nameof(model.NationalCode), "کد ملی را وارد کنید.");
         if (!Enum.IsDefined(model.SellerType))
             SetFieldError(nameof(model.SellerType), "نوع فروشنده را انتخاب کنید.");
+
+        void ValidateOptionalImage(IFormFile? file, string key, string label)
+        {
+            if (file is not null && !file.IsImage())
+                SetFieldError(key, $"{label} باید فایل JPG یا PNG باشد.");
+        }
+
+        ValidateOptionalImage(model.ImageOfNationalCode, nameof(model.ImageOfNationalCode), "عکس کارت ملی");
+        ValidateOptionalImage(model.ImageOfBusinessLicense, nameof(model.ImageOfBusinessLicense), "عکس جواز کسب");
+        ValidateOptionalImage(model.ImageCompanyLogo, nameof(model.ImageCompanyLogo), "لوگوی شرکت");
+
         if (ModelState.IsValid)
         {
             var result = await _sellerService.UpdateSellerPersonalInfoFromSellerPanel(model, userId);

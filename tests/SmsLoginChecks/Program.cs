@@ -134,6 +134,34 @@ try
             var storedCharge = await verifyDb.MarketChargeInfo.AsNoTracking().SingleAsync(item => item.Id == summaryCharge.Id);
             Check(storedMarket.MarketPersonalsInfoState == previousMarketState && storedCharge.CurrentAccountCharge == previousChargeState,
                 "reading the summary does not normalize or modify market and charge state");
+
+            var summaryProfile = new MarketPersonalInfo
+            {
+                UserId = summaryOwner.Id,
+                MarketId = summaryMarket.Id,
+                NationalCode = 1234567890,
+                CompanyName = "نمونهٔ پروندهٔ ذخیره‌شده",
+                Resume = "رزومهٔ ذخیره‌شده",
+                PeriodTimesOfWork = "۸ تا ۱۶",
+                WorkAddress = "آدرس ذخیره‌شده",
+                PhotoOfBusinessLicense = "license.jpg",
+                PhotoOfNationalCode = "national.jpg",
+                CompanyLogo = "logo.jpg",
+                MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+            };
+            summaryDb.MarketPersonalInfo.Add(summaryProfile);
+            await summaryDb.SaveChangesAsync();
+            Check(await summaryService.FillListOfPersonalInfoViewModel(summaryOwner.Id) is null,
+                "the current path hides the saved profile while it is WaitingForCompleteInfoFromSeller");
+
+            summaryMarket.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
+            summaryProfile.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
+            await summaryDb.SaveChangesAsync();
+            var storedProfile = await summaryService.FillListOfPersonalInfoViewModel(summaryOwner.Id);
+            Check(storedProfile is { CompanyName: "نمونهٔ پروندهٔ ذخیره‌شده" }
+                && storedProfile.NationalCode == 1234567890
+                && storedProfile.PhotoOfNationalCode == "national.jpg",
+                "saved profile values and document names persist and are readable after the review state transition");
         }
         finally
         {
@@ -141,6 +169,7 @@ try
         }
     }
     Console.WriteLine("PASS: real seller status summary reads valid, expired and employee access without mutation.");
+    Console.WriteLine("PASS: saved profile fields persist and the current path exposes them after the review state transition.");
 
     var legacyPassword = PasswordHelper.EncodePasswordMd5("fixture-password");
     const string adminPhone = "09100000011";

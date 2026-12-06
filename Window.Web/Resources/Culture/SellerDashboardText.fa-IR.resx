@@ -79,4 +79,13 @@
   <data name="Store information verified" xml:space="preserve"><value>اطلاعات فروشگاه تأیید شد</value></data>
   <data name="Store inactive" xml:space="preserve"><value>فروشگاه غیرفعال است</value></data>
   <data name="See the store status for the next step." xml:space="preserve"><value>برای قدم بعدی، وضعیت فروشگاه را در داشبورد یا مدیریت اطلاعات فروشگاه ببینید.</value></data>
+  <data name="Store information saved" xml:space="preserve"><value>اطلاعات فروشگاه ذخیره شد</value></data>
+  <data name="Store status short saved" xml:space="preserve"><value>ذخیره شد</value></data>
+  <data name="Optional profile sections" xml:space="preserve"><value>بخش‌های اختیاری پروفایل</value></data>
+  <data name="Required store information is saved. Links and work samples are optional parts of your profile." xml:space="preserve"><value>اطلاعات و مدارک الزامی ذخیره شده‌اند. لینک‌ها و نمونه‌کارها بخش‌های اختیاری پروفایل هستند.</value></data>
+  <data name="Review store profile" xml:space="preserve"><value>بازبینی پروفایل فروشگاه</value></data>
+  <data name="{0}% profile complete" xml:space="preserve"><value>{0}٪ تکمیل پروفایل</value></data>
+  <data name="Profile completion" xml:space="preserve"><value>تکمیل پروفایل</value></data>
+  <data name="Optional sections included" xml:space="preserve"><value>شامل بخش‌های اختیاری</value></data>
+  <data name="This percentage is not an approval or submission indicator." xml:space="preserve"><value>این درصد معیار تأیید یا آمادگی ارسال پرونده نیست.</value></data>
 </root>
