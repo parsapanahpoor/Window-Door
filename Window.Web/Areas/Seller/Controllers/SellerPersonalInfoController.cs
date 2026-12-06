@@ -368,7 +368,7 @@ public class SellerPersonalInfoController : SellerBaseController
     {
         if (!await _sellerService.IsSellerMaster(User.GetUserId())) return Forbid();
 
-        var model = await _sellerService.FillListOfPersonalInfoViewModel(User.GetUserId());
+        var model = await _sellerService.FillOwnerPersonalInfoViewModel(User.GetUserId());
         if (model == null) return RedirectToAction(nameof(ManagePersonalInfoLink));
 
         await LoadProfileLocations(model);
@@ -531,7 +531,7 @@ public class SellerPersonalInfoController : SellerBaseController
                 TempData[ErrorMessage] = "ذخیرهٔ تغییرات ممکن نشد. دوباره تلاش کنید.";
         }
 
-        var saved = await _sellerService.FillListOfPersonalInfoViewModel(userId);
+        var saved = await _sellerService.FillOwnerPersonalInfoViewModel(userId);
         if (saved == null) return RedirectToAction(nameof(ManagePersonalInfoLink));
         return View(nameof(ListOfPersonalInfo), saved);
     }

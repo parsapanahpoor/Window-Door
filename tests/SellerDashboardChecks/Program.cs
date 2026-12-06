@@ -61,11 +61,21 @@ builder.Services.AddScoped(provider =>
             "unknown" => null,
             _ => new(true, true, true, MarketPersonalsInfoState.ActiveMarketAccount)
         }),
-        nameof(ISellerService.FillListOfPersonalInfoViewModel) => Task.FromResult(new ListOfPersonalInfoViewModel
+        nameof(ISellerService.FillListOfPersonalInfoViewModel) or nameof(ISellerService.FillOwnerPersonalInfoViewModel) =>
+            Task.FromResult(new ListOfPersonalInfoViewModel
         {
             CompanyName = "فروشگاه نمونه", NationalCode = 123456789, PeriodTimesOfWork = "۸ تا ۱۶",
             CountryId = 1, StateId = 2, CityId = 3, Resume = "رزومهٔ نمونه", WorkAddress = "آدرس نمونه",
-            MarketPersonalsInfoState = MarketPersonalsInfoState.Rejected, RejectedNote = "اصلاح کنید",
+            PhotoOfBusinessLicense = "license.jpg", PhotoOfNationalCode = "national.jpg", CompanyLogo = "logo.jpg",
+            MarketPersonalsInfoState = fixture switch
+            {
+                "review" => MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
+                "rejected" => MarketPersonalsInfoState.Rejected,
+                "accepted" or "accepted-not-eligible" => MarketPersonalsInfoState.AcceptedPersonalInformation,
+                "setup-links" or "setup-sample" or "needs-completion" or "pending" => MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller,
+                _ => MarketPersonalsInfoState.ActiveMarketAccount
+            },
+            RejectedNote = fixture == "rejected" ? "اصلاح کنید" : null,
             MarketLinks = fixture == "rejected"
                 ? [new AddSellerLinksViewModel { Id = 7, LinkTitle = "وب‌سایت فروشگاه", LinkValue = "https://example.test" }]
                 : [],
@@ -527,8 +537,8 @@ foreach (var fixture in new[] { "employee", "pending" })
 foreach (var (fixture, percent, nextAction, badge) in new[]
 {
     ("pending", "0", "AddPersonalInfo", "نیاز به تکمیل"),
-    ("setup-links", "33", "ManagePersonalInfoLink", "اطلاعات فروشگاه ذخیره شد"),
-    ("setup-sample", "67", "ManagePersonalInfoLink", "اطلاعات فروشگاه ذخیره شد")
+    ("setup-links", "33", "ListOfPersonalInfo", "اطلاعات فروشگاه ذخیره شد"),
+    ("setup-sample", "67", "ListOfPersonalInfo", "اطلاعات فروشگاه ذخیره شد")
 })
 {
     await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = fixture });
@@ -545,9 +555,9 @@ foreach (var (fixture, percent, nextAction, badge) in new[]
 foreach (var (fixture, kind, title, href) in new (string Fixture, string Kind, string Title, string? Href)[]
 {
     ("pending", "FirstLogin", "شماره موبایل تأیید شد", "/Seller/SellerPersonalInfo/ManagePersonalInfoLink"),
-    ("setup-links", "Incomplete", "اطلاعات الزامی ذخیره شد", "/Seller/SellerPersonalInfo/ManagePersonalInfoLink"),
-    ("setup-sample", "Incomplete", "اطلاعات الزامی ذخیره شد", "/Seller/SellerPersonalInfo/ManagePersonalInfoLink"),
-    ("needs-completion", "Incomplete", "اطلاعات الزامی ذخیره شد", "/Seller/SellerPersonalInfo/ManagePersonalInfoLink"),
+    ("setup-links", "Incomplete", "اطلاعات الزامی ذخیره شد", "/Seller/SellerPersonalInfo/ListOfPersonalInfo"),
+    ("setup-sample", "Incomplete", "اطلاعات الزامی ذخیره شد", "/Seller/SellerPersonalInfo/ListOfPersonalInfo"),
+    ("needs-completion", "Incomplete", "اطلاعات الزامی ذخیره شد", "/Seller/SellerPersonalInfo/ListOfPersonalInfo"),
     ("review", "InReview", "در انتظار بررسی پشتیبانی", null),
     ("rejected", "NeedsCorrection", "نیاز به اصلاح اطلاعات", "/Seller/SellerPersonalInfo/ManagePersonalInfoLink"),
     ("accepted", "ApprovedAwaitingCharge", "اطلاعات فروشگاه تأیید شد", "/Seller/SellerPersonalInfo/MarketChargeInformation"),
@@ -720,10 +730,26 @@ await page.SetViewportSizeAsync(360, 800);
 Require(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"),
     "profile completion checklist fits 360px");
 await Assertions.Expect(completion).ToBeVisibleAsync();
+var viewEdit = page.Locator(".databox a[href='/Seller/SellerPersonalInfo/ListOfPersonalInfo']");
+await Assertions.Expect(viewEdit).ToHaveTextAsync("مشاهده و ویرایش اطلاعات");
+await viewEdit.ClickAsync();
+var ownerProfilePath = new Uri(baseUrl, "/Seller/SellerPersonalInfo/ListOfPersonalInfo").AbsoluteUri;
+await Assertions.Expect(page).ToHaveURLAsync(ownerProfilePath);
+await Assertions.Expect(page.Locator("#CompanyName")).ToHaveValueAsync("فروشگاه نمونه");
+await Assertions.Expect(page.Locator(".seller-document img[ImageFile='1']")).ToHaveAttributeAsync("src",
+    new System.Text.RegularExpressions.Regex("national\\.jpg"));
+await Assertions.Expect(page.Locator(".seller-link-row")).ToHaveCountAsync(0);
+await Assertions.Expect(page.Locator(".seller-work-sample-row")).ToHaveCountAsync(0);
+await page.Locator(".seller-profile-save").ClickAsync();
+await Assertions.Expect(page).ToHaveURLAsync(ownerProfilePath);
+await Assertions.Expect(page.Locator(".seller-document img[ImageFile='1']")).ToHaveAttributeAsync("src",
+    new System.Text.RegularExpressions.Regex("national\\.jpg"));
+await Assertions.Expect(page.Locator(".seller-operation-notices")).ToContainTextAsync("تغییرات اطلاعات فروشگاه ذخیره شد");
+
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 await page.GotoAsync(managePath);
-Require(await page.Locator("a[href='/Seller/SellerPersonalInfo/ManagePersonalInfoLink']").CountAsync() >= 1,
-    "owner management page keeps the profile edit action");
+Require(await page.Locator("a[href='/Seller/SellerPersonalInfo/ListOfPersonalInfo']").CountAsync() >= 1,
+    "owner management page keeps the profile view/edit action");
 Require(await page.Locator("a[href='/Seller/SellerPersonalInfo/MarketChargeInformation']").CountAsync() >= 1,
     "owner management page keeps the charge information action");
 
@@ -751,6 +777,7 @@ await Assertions.Expect(page.Locator(".seller-empty")).ToContainTextAsync("مخ�
 foreach (var ownerHref in new[]
 {
     "/Seller/SellerPersonalInfo/ManagePersonalInfoLink",
+    "/Seller/SellerPersonalInfo/ListOfPersonalInfo",
     "/Seller/SellerPersonalInfo/MarketChargeInformation",
     "/Seller/SellerPersonalInfo/EditAndCreateVideos",
     "/Seller/SellerChequeInfo/AddOrEditSellerChequeInfo"

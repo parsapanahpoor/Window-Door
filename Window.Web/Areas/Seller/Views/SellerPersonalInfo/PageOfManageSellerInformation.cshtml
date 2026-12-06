@@ -86,7 +86,14 @@
                             <span class="databox-number green">اطلاعات فروشنده  </span>
                             <div class="databox-text darkgray">شامل کدملی فروشنده و نام فروشگاه و ...  </div>
                             <div class="databox-stat bg-green radius-bordered">
-                                <a style="color:white;" asp-action="ManagePersonalInfoLink" asp-area="Seller" asp-controller="SellerPersonalInfo" class="stat-text">ویرایش</a>
+                                @if (ViewData["StoreProfileProgress"] is StoreProfileProgress ownerProgress && ownerProgress.HasProfile)
+                                {
+                                    <a style="color:white;" asp-action="ListOfPersonalInfo" asp-area="Seller" asp-controller="SellerPersonalInfo" class="stat-text">مشاهده و ویرایش اطلاعات</a>
+                                }
+                                else
+                                {
+                                    <a style="color:white;" asp-action="ManagePersonalInfoLink" asp-area="Seller" asp-controller="SellerPersonalInfo" class="stat-text">تکمیل اطلاعات</a>
+                                }
                             </div>
                         </div>
                     </div>

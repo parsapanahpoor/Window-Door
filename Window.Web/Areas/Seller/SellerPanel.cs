@@ -86,7 +86,7 @@ public sealed record SellerPanel(User User, IReadOnlyList<SellerNotice> Notices,
                     Progress: storeProgress)
                 : new SellerNotice(SellerNoticeLevel.Info, "Optional profile sections",
                     "Required store information is saved. Links and work samples are optional parts of your profile.",
-                    Action: new("SellerPersonalInfo", "ManagePersonalInfoLink", "Review store profile", "fa-arrow-circle-left"),
+                    Action: new("SellerPersonalInfo", "ListOfPersonalInfo", "View and edit information", "fa-arrow-circle-left"),
                     Progress: storeProgress);
             notices.Add(notice);
         }

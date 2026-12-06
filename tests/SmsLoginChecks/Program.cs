@@ -18,6 +18,7 @@ using Window.Application.Services;
 using Window.Application.Services.Interfaces;
 using Window.Data.Context;
 using Window.Domain.Entities.Account;
+using Window.Domain.Entities.Location;
 using Window.Domain.Entities.Market;
 using Window.Domain.Entities.Notification;
 using Window.Domain.ViewModels.Seller.PersonalInfo;
@@ -135,6 +136,26 @@ try
             Check(storedMarket.MarketPersonalsInfoState == previousMarketState && storedCharge.CurrentAccountCharge == previousChargeState,
                 "reading the summary does not normalize or modify market and charge state");
 
+            var summaryCountry = new State { Title = "کشور آزمایشی", UniqueName = "summary-country-" + Guid.NewGuid().ToString("N") };
+            summaryDb.States.Add(summaryCountry);
+            await summaryDb.SaveChangesAsync();
+            var summaryState = new State
+            {
+                Title = "استان آزمایشی",
+                UniqueName = "summary-state-" + Guid.NewGuid().ToString("N"),
+                ParentId = summaryCountry.Id
+            };
+            summaryDb.States.Add(summaryState);
+            await summaryDb.SaveChangesAsync();
+            var summaryCity = new State
+            {
+                Title = "شهر آزمایشی",
+                UniqueName = "summary-city-" + Guid.NewGuid().ToString("N"),
+                ParentId = summaryState.Id
+            };
+            summaryDb.States.Add(summaryCity);
+            await summaryDb.SaveChangesAsync();
+
             var summaryProfile = new MarketPersonalInfo
             {
                 UserId = summaryOwner.Id,
@@ -144,6 +165,9 @@ try
                 Resume = "رزومهٔ ذخیره‌شده",
                 PeriodTimesOfWork = "۸ تا ۱۶",
                 WorkAddress = "آدرس ذخیره‌شده",
+                CountryId = summaryCountry.Id,
+                StateId = summaryState.Id,
+                CityId = summaryCity.Id,
                 PhotoOfBusinessLicense = "license.jpg",
                 PhotoOfNationalCode = "national.jpg",
                 CompanyLogo = "logo.jpg",
@@ -151,17 +175,51 @@ try
             };
             summaryDb.MarketPersonalInfo.Add(summaryProfile);
             await summaryDb.SaveChangesAsync();
-            Check(await summaryService.FillListOfPersonalInfoViewModel(summaryOwner.Id) is null,
-                "the current path hides the saved profile while it is WaitingForCompleteInfoFromSeller");
 
-            summaryMarket.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-            summaryProfile.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-            await summaryDb.SaveChangesAsync();
-            var storedProfile = await summaryService.FillListOfPersonalInfoViewModel(summaryOwner.Id);
-            Check(storedProfile is { CompanyName: "نمونهٔ پروندهٔ ذخیره‌شده" }
-                && storedProfile.NationalCode == 1234567890
-                && storedProfile.PhotoOfNationalCode == "national.jpg",
-                "saved profile values and document names persist and are readable after the review state transition");
+            var ownerProfile = await summaryService.FillOwnerPersonalInfoViewModel(summaryOwner.Id);
+            Check(ownerProfile is { CompanyName: "نمونهٔ پروندهٔ ذخیره‌شده" }
+                && ownerProfile.NationalCode == 1234567890
+                && ownerProfile.PhotoOfNationalCode == "national.jpg"
+                && ownerProfile.MarketLinks.Count == 0
+                && ownerProfile.MarketWorkSamples.Count == 0,
+                "owner can read the saved profile with documents and no optional sections");
+            Check(await summaryService.FillOwnerPersonalInfoViewModel(summaryEmployee.Id) is null,
+                "owner-scoped profile read rejects an employee");
+            Check(await summaryService.FillListOfPersonalInfoViewModel(summaryOwner.Id) is null,
+                "the legacy read keeps its filter for other consumers");
+
+            var storedOwnerMarket = await verifyDb.Market.AsNoTracking().SingleAsync(item => item.Id == summaryMarket.Id);
+            var storedOwnerProfile = await verifyDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.Id == summaryProfile.Id);
+            Check(storedOwnerMarket.MarketPersonalsInfoState == MarketPersonalsInfoState.ActiveMarketAccount
+                && storedOwnerProfile.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+                && await verifyDb.SmsNotificationOutbox.CountAsync() == 0,
+                "owner profile read does not change state or create a review notification");
+
+            var editModel = new ListOfPersonalInfoViewModel
+            {
+                NationalCode = 1234567890,
+                CompanyName = "نمونهٔ پروندهٔ ویرایش‌شده",
+                PeriodTimesOfWork = "۸ تا ۱۶",
+                Resume = "رزومهٔ ذخیره‌شده",
+                WorkAddress = "آدرس ذخیره‌شده",
+                SellerType = summaryProfile.SellerType,
+                CountryId = summaryCountry.Id,
+                StateId = summaryState.Id,
+                CityId = summaryCity.Id
+            };
+            var updateResult = await summaryService.UpdateSellerPersonalInfoFromSellerPanel(editModel, summaryOwner.Id);
+            Check(updateResult == UpdateSellerPersonalInfoResul.Success,
+                "owner can save the existing profile without selecting replacement documents");
+            await using var afterEditDb = new WindowDbContext(summaryOptions);
+            var editedProfile = await afterEditDb.MarketPersonalInfo.AsNoTracking()
+                .SingleAsync(item => item.Id == summaryProfile.Id);
+            Check(editedProfile.CompanyName == "نمونهٔ پروندهٔ ویرایش‌شده"
+                && editedProfile.PhotoOfBusinessLicense == "license.jpg"
+                && editedProfile.PhotoOfNationalCode == "national.jpg"
+                && editedProfile.CompanyLogo == "logo.jpg",
+                "edit without replacement keeps the existing document names");
+            Check(editedProfile.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
+                "the existing save/review transition is unchanged");
         }
         finally
         {
@@ -169,7 +227,8 @@ try
         }
     }
     Console.WriteLine("PASS: real seller status summary reads valid, expired and employee access without mutation.");
-    Console.WriteLine("PASS: saved profile fields persist and the current path exposes them after the review state transition.");
+    Console.WriteLine("PASS: owner can read and edit the saved profile without optional sections; employee access stays blocked.");
+    Console.WriteLine("PASS: saving without replacement keeps existing document names and the existing review transition.");
 
     var legacyPassword = PasswordHelper.EncodePasswordMd5("fixture-password");
     const string adminPhone = "09100000011";

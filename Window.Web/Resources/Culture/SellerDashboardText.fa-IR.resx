@@ -84,6 +84,7 @@
   <data name="Optional profile sections" xml:space="preserve"><value>بخش‌های اختیاری پروفایل</value></data>
   <data name="Required store information is saved. Links and work samples are optional parts of your profile." xml:space="preserve"><value>اطلاعات و مدارک الزامی ذخیره شده‌اند. لینک‌ها و نمونه‌کارها بخش‌های اختیاری پروفایل هستند.</value></data>
   <data name="Review store profile" xml:space="preserve"><value>بازبینی پروفایل فروشگاه</value></data>
+  <data name="View and edit information" xml:space="preserve"><value>مشاهده و ویرایش اطلاعات</value></data>
   <data name="{0}% profile complete" xml:space="preserve"><value>{0}٪ تکمیل پروفایل</value></data>
   <data name="Profile completion" xml:space="preserve"><value>تکمیل پروفایل</value></data>
   <data name="Optional sections included" xml:space="preserve"><value>شامل بخش‌های اختیاری</value></data>

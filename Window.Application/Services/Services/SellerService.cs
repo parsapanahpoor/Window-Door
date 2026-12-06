@@ -896,16 +896,33 @@ namespace Window.Application.Services.Services
             return true;
         }
 
-        public async Task<ListOfPersonalInfoViewModel> FillListOfPersonalInfoViewModel(ulong userId)
+        public Task<ListOfPersonalInfoViewModel> FillListOfPersonalInfoViewModel(ulong userId)
+            => FillPersonalInfoViewModel(userId, includeIncomplete: false, requireOwner: false);
+
+        public async Task<ListOfPersonalInfoViewModel> FillOwnerPersonalInfoViewModel(ulong userId)
+        {
+            var isOwner = await _context.Market.AnyAsync(p => !p.IsDelete && p.UserId == userId);
+            if (!isOwner) return null;
+
+            return await FillPersonalInfoViewModel(userId, includeIncomplete: true, requireOwner: true);
+        }
+
+        private async Task<ListOfPersonalInfoViewModel> FillPersonalInfoViewModel(ulong userId, bool includeIncomplete, bool requireOwner)
         {
             #region Validation User
 
             var user = await _context.Users.FirstOrDefaultAsync(p => p.Id == userId && !p.IsDelete);
             if (user == null) return null;
 
-            var sellerPersonalInfo = await _context.MarketPersonalInfo.AsNoTracking()
+            var profileQuery = _context.MarketPersonalInfo.AsNoTracking()
                 .Include(p => p.Market)
-                .FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete && p.MarketPersonalsInfoState != MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller);
+                .Where(p => p.UserId == userId && !p.IsDelete);
+            if (requireOwner)
+                profileQuery = profileQuery.Where(p => !p.Market.IsDelete && p.Market.UserId == userId);
+            if (!includeIncomplete)
+                profileQuery = profileQuery.Where(p => p.MarketPersonalsInfoState != MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller);
+
+            var sellerPersonalInfo = await profileQuery.FirstOrDefaultAsync();
             if (sellerPersonalInfo == null) return null;
 
             var sellerLinks = await _context.MarketLinks.Where(p => p.UserId == userId && !p.IsDelete).ToListAsync();

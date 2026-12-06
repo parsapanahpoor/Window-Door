@@ -73,7 +73,7 @@ public static class SellerStatusSummaryFactory
             true,
             ResponsibleParty: "شما",
             NextStepName: nextLabel,
-            Link: new("SellerPersonalInfo", "ManagePersonalInfoLink", "ادامهٔ تکمیل اطلاعات"));
+            Link: new("SellerPersonalInfo", "ListOfPersonalInfo", "مشاهده و ویرایش اطلاعات"));
     }
 
     private static SellerStatusSummary InReview() => new(
