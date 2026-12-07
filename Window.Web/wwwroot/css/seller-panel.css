@@ -1225,38 +1225,80 @@ body.seller-shell {
    --------------------------------------------------------------------------- */
 
 .seller-shell .seller-profile-wizard {
+    max-width: 1030px;
+    margin-inline: auto;
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 12px;
     padding-block-end: 140px;
+    scroll-margin-block-start: 80px;
+    color: #142e33;
+}
+
+.seller-shell .seller-wizard-intro,
+.seller-shell .seller-profile-wizard > .seller-profile-feedback {
+    grid-column: 1 / -1;
+}
+
+.seller-shell .seller-wizard-intro h2 {
+    margin: 0 0 4px;
+}
+
+.seller-shell .seller-wizard-intro p,
+.seller-shell .seller-wizard-note {
+    margin: 0;
+    color: #4b6367;
+    font-size: var(--seller-text-small);
 }
 
 .seller-shell .seller-wizard-steps {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
-    margin-block-end: 16px;
+    align-self: start;
 }
 
 .seller-shell .seller-wizard-step {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px 8px;
     min-height: 48px;
-    padding: 8px 12px;
-    border: 1px solid var(--seller-border);
-    border-radius: var(--seller-panel-radius-sm);
-    background: var(--seller-surface);
-    color: var(--seller-ink);
-    font-size: var(--seller-text-small);
-    font-weight: 600;
+    padding: 8px 10px;
+    border: 1px solid #b9cdca;
+    border-radius: 11px;
+    background: #fff;
+    color: #173c40;
+    font: inherit;
     text-align: start;
 }
 
+.seller-shell .seller-wizard-step small {
+    display: block;
+    color: #4b6367;
+}
+
 .seller-shell .seller-wizard-step[aria-current="step"] {
-    border-color: var(--seller-accent);
-    background: var(--seller-accent-soft);
-    color: var(--seller-accent-dark);
-    box-shadow: inset 0 0 0 1px var(--seller-accent);
+    border-color: #086056;
+    background: #eff8f5;
+    box-shadow: inset 0 0 0 1px #086056;
+}
+
+.seller-shell .seller-profile-wizard > .seller-wizard-section {
+    grid-column: 2;
+    border: 1px solid #cadbd7;
+    border-radius: 13px;
+    background: #fff;
+    padding: 15px;
+}
+
+.seller-shell .seller-profile-wizard .seller-profile-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.seller-shell .seller-profile-wizard .seller-profile-fields .form-control {
+    border: 1px solid #aebfbd;
+    border-radius: 7px;
+    background: #fbfefd;
+    color: #193e42;
+}
+
+.seller-shell .seller-profile-wizard [hidden] {
+    display: none !important;
 }
 
 .seller-shell .seller-wizard-actions {
@@ -1264,63 +1306,52 @@ body.seller-shell {
     inset-inline: 0;
     bottom: 0;
     z-index: 1010;
+    padding: 8px 16px;
+    border-block-start: 1px solid #bbcfc9;
+    background: #fff;
+}
+
+.seller-shell .seller-wizard-action-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    max-width: 1030px;
+    margin-inline: auto;
+}
+
+.seller-shell .seller-wizard-buttons {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    padding: 10px clamp(12px, 3vw, 24px);
-    border-block-start: 1px solid var(--seller-border);
-    background: var(--seller-glass-surface);
-    box-shadow: 0 -6px 20px var(--seller-shadow);
-    backdrop-filter: blur(10px);
 }
 
-.seller-shell .seller-wizard-actions button {
-    flex: 1 1 0;
-    min-width: 0;
+.seller-shell .seller-wizard-buttons button {
     min-height: 44px;
-    padding: 8px 14px;
-    border-radius: var(--seller-panel-radius-sm);
-    font-size: var(--seller-text-body);
-    font-weight: 600;
+    margin: 0;
+    padding: 7px 12px;
+    border: 1px solid #adbfbe;
+    border-radius: 9px;
+    background: #fff;
+    color: #173c40;
+    font: inherit;
 }
 
-.seller-shell .seller-wizard-secondary {
-    border: 1px solid var(--seller-border);
-    background: var(--seller-surface);
-    color: var(--seller-ink);
+.seller-shell .seller-wizard-buttons .seller-wizard-next {
+    border-color: #086056;
+    background: #086056;
+    color: #fff;
 }
 
-.seller-shell .seller-wizard-primary {
-    border: 1px solid transparent;
-    background: linear-gradient(135deg, #2c5488, #1d3a63);
-    color: #fffdf6;
+.seller-shell .seller-wizard-buttons .seller-wizard-primary {
+    border-color: #234875;
+    background: #234875;
+    color: #fff;
 }
 
-.seller-shell .seller-wizard-note {
-    flex: 1 1 100%;
-    padding: 8px 4px;
-    color: var(--seller-muted);
-    font-size: var(--seller-text-small);
-    line-height: 1.7;
-}
-
-.seller-shell .seller-profile-form-actions {
-    display: grid;
-    gap: 6px;
-    margin-block-start: 18px;
-}
-
-.seller-shell .seller-profile-form-actions small {
-    color: var(--seller-muted);
-    font-size: var(--seller-text-small);
-}
-
-.seller-shell .seller-wizard-actions button:is(:hover, :focus) {
-    filter: brightness(1.05);
-}
-
-.seller-shell .seller-wizard-actions button:focus-visible {
-    outline: 2px solid var(--seller-accent);
+.seller-shell .seller-wizard-step:focus-visible,
+.seller-shell .seller-wizard-buttons button:focus-visible {
+    outline: 3px solid #aa5a04;
     outline-offset: 2px;
 }
 
@@ -1330,25 +1361,38 @@ body.seller-shell {
     }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 650px) {
     .seller-shell .seller-profile-wizard {
-        padding-block-end: 180px;
+        grid-template-columns: minmax(0, 1fr);
+        padding-block-end: 185px;
+    }
+
+    .seller-shell .seller-profile-wizard > .seller-wizard-section {
+        grid-column: 1;
     }
 
     .seller-shell .seller-wizard-steps {
-        grid-template-columns: 1fr;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
-    .seller-shell .seller-wizard-actions {
-        padding: 8px 12px;
+    .seller-shell .seller-wizard-step {
+        padding: 6px;
+        font-size: var(--seller-text-small);
+        overflow-wrap: anywhere;
     }
 
-    .seller-shell .seller-wizard-actions button {
-        flex: 1 1 45%;
+    .seller-shell .seller-profile-wizard .seller-profile-fields {
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    .seller-shell .seller-wizard-primary {
-        flex-basis: 100%;
+    .seller-shell .seller-wizard-action-inner {
+        display: grid;
+    }
+
+    .seller-shell .seller-wizard-buttons button {
+        flex: 1 1 0;
+        width: auto;
+        padding-inline: 6px;
     }
 }
 
