@@ -33,22 +33,30 @@
         </section>
     }
 
+    <header class="seller-wizard-intro">
+        <h2>پروندهٔ فروشگاه</h2>
+        @if (canSubmitForReview)
+        {
+            <p>بین مراحل جابه‌جا شوید و وقتی آماده بودید، پرونده را برای بررسی بفرستید.</p>
+        }
+    </header>
+
     <nav class="seller-wizard-steps" aria-label="مراحل تکمیل پرونده">
         <button type="button" class="seller-wizard-step" data-wizard-target="info" aria-current="step">
-            <span>۱. اطلاعات و مدارک</span><span class="seller-field-requirement is-required">الزامی</span>
+            <strong>اطلاعات و مدارک</strong><small>الزامی</small>
         </button>
         <button type="button" class="seller-wizard-step" data-wizard-target="links">
-            <span>۲. لینک‌های ارتباطی</span><span class="seller-field-requirement is-optional">اختیاری</span>
+            <strong>لینک‌های ارتباطی</strong><small>اختیاری</small>
         </button>
         <button type="button" class="seller-wizard-step" data-wizard-target="samples">
-            <span>۳. نمونه‌کارها</span><span class="seller-field-requirement is-optional">اختیاری</span>
+            <strong>نمونه‌کارها</strong><small>اختیاری</small>
         </button>
     </nav>
 
     <form asp-action="UpdateSellerPersonlInfo" method="post" enctype="multipart/form-data"
           class="seller-profile-card seller-wizard-section" id="seller-profile-form" data-wizard-step="info">
         <input type="hidden" name="SubmitForReview" id="SubmitForReview" value="false" />
-        <h2>مشخصات فروشگاه</h2>
+        <h2>اطلاعات و مدارک</h2>
         @if (isInitialProfile)
         {
             <p>برای ثبت اولیه، فیلدهای الزامی و هر سه مدرک باید تکمیل شوند. پس از تأیید پنجرهٔ ارسال نهایی، پرونده ساخته و برای بررسی فرستاده می‌شود.</p>
@@ -170,13 +178,6 @@
                 <span asp-validation-for="ImageCompanyLogo" class="text-danger"></span>
             </div>
         </div>
-        @if (!canSubmitForReview && !isInitialProfile)
-        {
-            <div class="seller-profile-form-actions">
-                <button type="submit" class="btn btn-primary seller-profile-save">ذخیرهٔ تغییرات</button>
-                <small>این اقدام ارسال نهایی اطلاعات نیست.</small>
-            </div>
-        }
     </form>
 
 
@@ -295,17 +296,26 @@
         }
     </section>
 
-    <div class="seller-wizard-actions" role="group" aria-label="اقدامات تکمیل پرونده">
-        <button type="button" class="seller-wizard-secondary" data-wizard-prev hidden>مرحلهٔ قبل</button>
-        <button type="button" class="seller-wizard-secondary" data-wizard-next>مرحلهٔ بعدی</button>
-        @if (canSubmitForReview)
-        {
-            <button type="button" class="seller-wizard-primary" data-wizard-submit>ارسال نهایی اطلاعات</button>
-        }
-        else
-        {
-            <span class="seller-wizard-note">ارسال نهایی جدید برای وضعیت فعلی پرونده از این مسیر فعال نیست.</span>
-        }
+    <div class="seller-wizard-actions">
+        <div class="seller-wizard-action-inner">
+            <p class="seller-wizard-note">
+                @(canSubmitForReview
+                    ? "اطلاعات واردشده هنگام جابه‌جایی بین مراحل حفظ می‌شوند."
+                    : "ارسال نهایی جدید برای وضعیت فعلی پرونده از این مسیر فعال نیست.")
+            </p>
+            <div class="seller-wizard-buttons" role="group" aria-label="اقدامات تکمیل پرونده">
+                <button type="button" class="seller-wizard-secondary" data-wizard-prev hidden>مرحلهٔ قبل</button>
+                <button type="button" class="seller-wizard-next" data-wizard-next>مرحلهٔ بعدی</button>
+                @if (canSubmitForReview)
+                {
+                    <button type="button" class="seller-wizard-primary" data-wizard-submit>ارسال نهایی اطلاعات</button>
+                }
+                else if (!isInitialProfile)
+                {
+                    <button type="submit" form="seller-profile-form" class="seller-wizard-primary seller-profile-save" data-wizard-save>ذخیرهٔ تغییرات</button>
+                }
+            </div>
+        </div>
     </div>
 
     <div class="modal fade" id="sellerSubmitReviewModal" tabindex="-1" role="dialog"
