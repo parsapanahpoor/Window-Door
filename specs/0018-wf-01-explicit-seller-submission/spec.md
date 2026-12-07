@@ -101,5 +101,5 @@ The reviewed UX-02 commit `3ceecefb309e58a66fc287e11728236e6b12c0e1` was not mer
 ## Open items
 
 - Full `SmsLoginChecks` HTTP/browser phase was not run; the DB-only mode was used.
-- Spec numbering collision from concurrent work remains: `0015-seller-status-next-step` and `0015-brand-types-and-role-removal` coexist. Resolve numbering before merge.
+- Spec numbering collision from concurrent work remains: `0019-seller-status-next-step` and `0015-brand-types-and-role-removal` coexist. Resolve numbering before merge.
 - Active-store re-review policy remains for WF-04.

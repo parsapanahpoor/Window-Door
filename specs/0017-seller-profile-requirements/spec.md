@@ -75,4 +75,4 @@ Active-store re-review policy remains WF-04 scope.
 - The full `SmsLoginChecks` HTTP/browser phase was not run.
 - No migration, configuration, payment, review-rule or deployment change is included.
 - The UI copy is Persian by requirement; English seller UI falls back to the English resource keys where present and Persian summary copy remains as in UX-01.
-- Spec numbering collision from concurrent work: this branch contains `0015-seller-status-next-step` and `0015-brand-types-and-role-removal`; resolve numbering before merge.
+- Spec numbering collision from concurrent work: this branch contains `0019-seller-status-next-step` and `0015-brand-types-and-role-removal`; resolve numbering before merge.
