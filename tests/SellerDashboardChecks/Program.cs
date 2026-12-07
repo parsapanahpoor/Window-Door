@@ -423,8 +423,36 @@ await Assertions.Expect(navigation.GetByRole(AriaRole.Link, new() { Name = "پش
 var ticketResponse = await page.GotoAsync(new Uri(baseUrl, "/Seller/Ticket/CreateTicket").AbsoluteUri);
 Require(ticketResponse?.Status == 200, "create ticket route");
 await Assertions.Expect(navigation.GetByRole(AriaRole.Link, new() { Name = "پشتیبانی" })).ToHaveAttributeAsync("aria-current", "true");
-await navigation.GetByRole(AriaRole.Link, new() { Name = "داشبورد", Exact = true }).TapAsync();
-await page.WaitForURLAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
+var ticketDashboardLink = navigation.GetByRole(AriaRole.Link, new() { Name = "داشبورد", Exact = true });
+Console.WriteLine($"DIAG before={page.Url} href={await ticketDashboardLink.GetAttributeAsync("href")}");
+await page.EvaluateAsync("""
+    () => {
+        for (const name of ['touchstart', 'touchend', 'click']) {
+            document.addEventListener(name, event => {
+                const target = event.target;
+                console.log('NAV_DIAG', name, target.tagName, target.closest('a')?.getAttribute('href'));
+                queueMicrotask(() => console.log('NAV_DIAG', name, 'prevented=' + event.defaultPrevented));
+            }, true);
+        }
+    }
+    """);
+page.Console += (_, message) => { if (message.Text.StartsWith("NAV_DIAG")) Console.WriteLine(message.Text); };
+page.Request += (_, request) => { if (request.IsNavigationRequest) Console.WriteLine($"DIAG request={request.Method} {request.Url}"); };
+page.Response += (_, entry) => { if (entry.Request.IsNavigationRequest) Console.WriteLine($"DIAG response={entry.Status} {entry.Url}"); };
+page.FrameNavigated += (_, frame) => { if (frame == page.MainFrame) Console.WriteLine($"DIAG navigated={frame.Url}"); };
+page.DOMContentLoaded += (_, _) => Console.WriteLine($"DIAG DOMContentLoaded={page.Url}");
+page.Load += (_, _) => Console.WriteLine($"DIAG load={page.Url}");
+await ticketDashboardLink.TapAsync();
+Console.WriteLine($"DIAG after-tap={page.Url}");
+try
+{
+    await page.WaitForURLAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
+}
+catch (TimeoutException)
+{
+    Console.WriteLine($"DIAG timeout-url={page.Url} ready={await page.EvaluateAsync<string>("document.readyState")}");
+    throw;
+}
 await page.WaitForLoadStateAsync(LoadState.Load);
 await Assertions.Expect(page.Locator(".seller-page-heading h1")).ToBeVisibleAsync();
 
