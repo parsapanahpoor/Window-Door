@@ -170,6 +170,13 @@
                 <span asp-validation-for="ImageCompanyLogo" class="text-danger"></span>
             </div>
         </div>
+        @if (!canSubmitForReview && !isInitialProfile)
+        {
+            <div class="seller-profile-form-actions">
+                <button type="submit" class="btn btn-primary seller-profile-save">ذخیرهٔ تغییرات</button>
+                <small>این اقدام ارسال نهایی اطلاعات نیست.</small>
+            </div>
+        }
     </form>
 
 

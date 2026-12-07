@@ -1304,6 +1304,17 @@ body.seller-shell {
     line-height: 1.7;
 }
 
+.seller-shell .seller-profile-form-actions {
+    display: grid;
+    gap: 6px;
+    margin-block-start: 18px;
+}
+
+.seller-shell .seller-profile-form-actions small {
+    color: var(--seller-muted);
+    font-size: var(--seller-text-small);
+}
+
 .seller-shell .seller-wizard-actions button:is(:hover, :focus) {
     filter: brightness(1.05);
 }

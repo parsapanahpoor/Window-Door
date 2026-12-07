@@ -353,10 +353,9 @@ public class SellerPersonalInfoController : SellerBaseController
             };
         }
 
+        var sellerState = await _sellerService.GetSellersInfosState(userId);
         ViewData["IsInitialProfile"] = isInitial;
-        ViewData["CanSubmitForReview"] = isInitial
-            || model.MarketPersonalsInfoState is Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
-                or Window.Domain.Entities.Market.MarketPersonalsInfoState.Rejected;
+        ViewData["CanSubmitForReview"] = sellerState is "WaitingForCompleteInfoFromSeller" or "Rejected";
 
         await LoadProfileLocations(model);
         return View(model);
@@ -528,7 +527,7 @@ public class SellerPersonalInfoController : SellerBaseController
         {
             var state = await _sellerService.GetSellersInfosState(userId);
             ViewData["IsInitialProfile"] = initial;
-            ViewData["CanSubmitForReview"] = initial || state is "WaitingForCompleteInfoFromSeller" or "Rejected";
+            ViewData["CanSubmitForReview"] = state is "WaitingForCompleteInfoFromSeller" or "Rejected";
         }
 
         await SetWizardFlagsAsync(isInitial);

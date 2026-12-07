@@ -1188,6 +1188,19 @@ namespace Window.Application.Services.Services
             var market = await _context.Market.FirstOrDefaultAsync(m => m.UserId == userId && !m.IsDelete);
             if (market == null) return UpdateSellerPersonalInfoResul.NotFound;
 
+            // Eligibility is derived from the owned market state before any profile row
+            // or file is written. This also covers owners without a profile row.
+            if (submitForReview)
+            {
+                // A retry after a successful submit in the same cycle is idempotent.
+                if (market.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations)
+                    return UpdateSellerPersonalInfoResul.Success;
+
+                if (market.MarketPersonalsInfoState is not (MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+                    or MarketPersonalsInfoState.Rejected))
+                    return UpdateSellerPersonalInfoResul.SubmissionNotAllowed;
+            }
+
             var sellerPersonalInfo = await _context.MarketPersonalInfo.Include(p => p.Market).FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete && !p.Market.IsDelete && p.Market.UserId == userId);
             var isNewProfile = sellerPersonalInfo == null;
 
@@ -1202,16 +1215,6 @@ namespace Window.Application.Services.Services
                     MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
                 };
                 _context.MarketPersonalInfo.Add(sellerPersonalInfo);
-            }
-            else if (submitForReview)
-            {
-                // A retry after a successful submit in the same cycle is idempotent.
-                if (sellerPersonalInfo.Market.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations)
-                    return UpdateSellerPersonalInfoResul.Success;
-
-                if (sellerPersonalInfo.Market.MarketPersonalsInfoState is not (MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
-                    or MarketPersonalsInfoState.Rejected))
-                    return UpdateSellerPersonalInfoResul.SubmissionNotAllowed;
             }
 
             #endregion

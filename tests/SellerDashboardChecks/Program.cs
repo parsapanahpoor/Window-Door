@@ -103,7 +103,7 @@ builder.Services.AddScoped(provider =>
 
         nameof(ISellerService.GetSellersInfosState) => Task.FromResult(fixture switch
         {
-            "pending" or "setup-links" or "setup-sample" => "NewUser",
+            "pending" or "setup-links" or "setup-sample" => "WaitingForCompleteInfoFromSeller",
             "review" => "WatingForConfirmInformations",
             "rejected" => "Rejected",
             "inactive" or "inactive-no-renewal" => "DisAcctiveSellerAccount",
@@ -843,6 +843,14 @@ Require(await page.Locator("a[href='/Seller/SellerPersonalInfo/MarketChargeInfor
 await page.GotoAsync(ownerProfilePath);
 await Assertions.Expect(page.Locator("[data-wizard-submit]")).ToHaveCountAsync(0);
 await Assertions.Expect(page.Locator(".seller-wizard-note")).ToContainTextAsync("فعال نیست");
+var normalSave = page.Locator(".seller-profile-save");
+await Assertions.Expect(normalSave).ToBeVisibleAsync();
+await Assertions.Expect(normalSave).ToHaveTextAsync("ذخیرهٔ تغییرات");
+await normalSave.ClickAsync();
+await Assertions.Expect(page).ToHaveURLAsync(ownerProfilePath);
+await Assertions.Expect(page.Locator(".seller-operation-notices")).ToContainTextAsync("تغییرات اطلاعات فروشگاه ذخیره شد");
+Require(!(await page.Locator(".seller-operation-notices").InnerHTMLAsync()).Contains("پرونده برای بررسی"),
+    "normal save for an active/approved store does not send final review submission");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 var chargeInfoResponse = await page.GotoAsync(new Uri(baseUrl, "/Seller/SellerPersonalInfo/MarketChargeInformation").AbsoluteUri);

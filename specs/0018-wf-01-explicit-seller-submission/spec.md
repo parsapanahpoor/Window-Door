@@ -51,7 +51,10 @@ The reviewed UX-02 commit `3ceecefb309e58a66fc287e11728236e6b12c0e1` was not mer
   - active and approved states return `SubmissionNotAllowed` and create no cycle, time or outbox row;
   - initial draft and rejected states are allowed.
 - `ReviewSubmittedAtUtc` is written only when `force`/explicit submission starts a new cycle. Automatic cycles store `null`; a previous cycle's timestamp is never displayed for a new automatic cycle.
-- Edge covers a no-profile owner entering the wizard, three steps, required document labels, and cancel from the confirmation modal on every step. LocalDB covers the real initial submission, active/approved rejection, automatic-cycle null timestamp and repeated submission.
+- Submission eligibility is derived from the owned `Market` row inside the transaction, before any profile row or file is written. This applies even when no profile exists. Active and approved stores are rejected with no profile, cycle, time or notification.
+- GET button visibility and the re-rendered form after an error both use the market-derived seller state, so they agree with the service.
+- For existing profiles in states where explicit submission is blocked but normal editing is still allowed, the information step shows a visible «ذخیرهٔ تغییرات» action. It submits with `submitForReview=false` and does not open the final-submission modal. Active-store re-review policy remains WF-04.
+- Edge covers a no-profile owner entering the wizard, three steps, required document labels, cancel from the confirmation modal on every step, and the normal save action for an active/approved store. LocalDB covers the real initial submission, active/approved rejection with and without a profile, automatic-cycle null timestamp and repeated submission.
 
 ## Data and migration
 
@@ -61,18 +64,18 @@ The reviewed UX-02 commit `3ceecefb309e58a66fc287e11728236e6b12c0e1` was not mer
 
 ## Acceptance evidence
 
-- `dotnet build Window.sln --no-restore -m:2`: exit `0`, 0 errors (final incremental build 10.34s wall time).
-- `SellerDashboardChecks` build 16.47s; Edge run 109.05s, exit `0`.
+- `dotnet build Window.sln --no-restore -m:2`: exit `0`, 0 errors (final incremental build 22.66s wall time).
+- `SellerDashboardChecks` build 52.57s; Edge run 155.98s, exit `0`.
   - Three steps and action buttons at desktop/360px; sticky bar above mobile navigation; text and selected file preserved across steps.
   - Final modal opens from all steps, cancel creates no request, confirm submits.
   - Invalid required data returns step one with a field error.
   - Missing optional sections do not block opening the wizard or submission.
   - Saving without replacement preserves the existing document preview.
   - Employee profile access remains forbidden.
-- `SmsLoginChecks` build 17.31s; `db-only` LocalDB run 72.33s, exit `0`.
+- `SmsLoginChecks` build 22.66s; `db-only` LocalDB run 171.10s, exit `0`.
   - Draft save and optional link/work-sample saves create no cycle/outbox rows.
   - First submission with no existing profile creates the profile without links/work samples, stores fields/documents, state, cycle/time and queues the admin review.
-  - Active and approved stores return `SubmissionNotAllowed` with no cycle, time or outbox row.
+  - Active and approved stores return `SubmissionNotAllowed` with no cycle, time or outbox row, including when no profile exists.
   - Explicit submission stores state, cycle and submission time; automatic cycles store no explicit time; repeated submission is idempotent.
   - Two concurrent submissions produce one cycle and one notification set.
   - Resubmission after rejection creates a new cycle.

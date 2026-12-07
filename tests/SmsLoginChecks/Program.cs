@@ -2013,7 +2013,52 @@ try
                     "Rejected active/approved submission creates no review notification");
             }
 
+            // Active/approved markets without a profile row must also reject before profile creation.
+            foreach (var (mobile, state) in new[]
+            {
+                ("09100001905", Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount),
+                ("09100001906", Window.Domain.Entities.Market.MarketPersonalsInfoState.AcceptedPersonalInformation)
+            })
+            {
+                var noProfileOwner = CreateUser(mobile, legacyPassword, confirmed: true);
+                reviewDb.Users.Add(noProfileOwner);
+                await reviewDb.SaveChangesAsync();
+                var noProfileMarket = new Window.Domain.Entities.Market.Market
+                {
+                    UserId = noProfileOwner.Id, MarketName = "فروشگاه بدون پروفایل " + mobile,
+                    CreateDate = DateTime.Now, IsDelete = false,
+                    MarketPersonalsInfoState = state
+                };
+                reviewDb.Market.Add(noProfileMarket);
+                await reviewDb.SaveChangesAsync();
+
+                await using var noProfileDb = new WindowDbContext(options);
+                var noProfileService = new SellerService(noProfileDb, null!, null!, sender, null);
+                var noProfileModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    NationalCode = 1777777777, CompanyName = "بدون پروفایل", Resume = "رزومه",
+                    PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                    CountryId = countryId, StateId = stateId, CityId = cityId,
+                    SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                    ImageOfNationalCode = ProfileImage("no-profile-national.png"),
+                    ImageOfBusinessLicense = ProfileImage("no-profile-license.png"),
+                    ImageCompanyLogo = ProfileImage("no-profile-logo.png")
+                };
+                Check(await noProfileService.UpdateSellerPersonalInfoFromSellerPanel(noProfileModel, noProfileOwner.Id, submitForReview: true)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.SubmissionNotAllowed,
+                    $"A {state} store without a profile cannot use the WF-01 submission action");
+
+                await using var noProfileCheckDb = new WindowDbContext(options);
+                var checkedNoProfileMarket = await noProfileCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == noProfileMarket.Id);
+                Check(!await noProfileCheckDb.MarketPersonalInfo.AnyAsync(item => item.UserId == noProfileOwner.Id)
+                    && checkedNoProfileMarket.ReviewCycleId is null
+                    && checkedNoProfileMarket.ReviewSubmittedAtUtc is null
+                    && !await noProfileCheckDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey.StartsWith($"SellerReviewRequested:{noProfileMarket.Id}:")),
+                    $"A {state} store without a profile creates no profile, cycle, time or notification");
+            }
+
             Console.WriteLine("PASS: active/approved stores cannot use WF-01; automatic cycles store no explicit time.");
+            Console.WriteLine("PASS: active/approved stores without a profile are rejected before profile creation.");
 
             async Task CreateImageStoreAsync(ulong userId, ulong marketId, string previousLogo)
             {
