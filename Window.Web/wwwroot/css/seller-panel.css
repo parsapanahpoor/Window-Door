@@ -1296,6 +1296,14 @@ body.seller-shell {
     color: #fffdf6;
 }
 
+.seller-shell .seller-wizard-note {
+    flex: 1 1 100%;
+    padding: 8px 4px;
+    color: var(--seller-muted);
+    font-size: var(--seller-text-small);
+    line-height: 1.7;
+}
+
 .seller-shell .seller-wizard-actions button:is(:hover, :focus) {
     filter: brightness(1.05);
 }

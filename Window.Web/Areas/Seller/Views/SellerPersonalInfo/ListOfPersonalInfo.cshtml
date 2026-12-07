@@ -5,6 +5,8 @@
 
 @{
     ViewData["Title"] = "اطلاعات شخصی فروشگاه";
+    var isInitialProfile = ViewData["IsInitialProfile"] is true;
+    var canSubmitForReview = ViewData["CanSubmitForReview"] is true;
 }
 
 @section Styles {
@@ -47,7 +49,14 @@
           class="seller-profile-card seller-wizard-section" id="seller-profile-form" data-wizard-step="info">
         <input type="hidden" name="SubmitForReview" id="SubmitForReview" value="false" />
         <h2>مشخصات فروشگاه</h2>
-        <p>فیلدهای دارای نشان «الزامی» باید تکمیل شوند. فایل‌های موجود حفظ می‌شوند؛ انتخاب فایل جدید اختیاری است و فقط برای تغییر تصویر لازم است.</p>
+        @if (isInitialProfile)
+        {
+            <p>برای ثبت اولیه، فیلدهای الزامی و هر سه مدرک باید تکمیل شوند. پس از تأیید پنجرهٔ ارسال نهایی، پرونده ساخته و برای بررسی فرستاده می‌شود.</p>
+        }
+        else
+        {
+            <p>فیلدهای دارای نشان «الزامی» باید تکمیل شوند. فایل‌های موجود حفظ می‌شوند؛ انتخاب فایل جدید اختیاری است و فقط برای تغییر تصویر لازم است.</p>
+        }
         <p>لینک‌ها و نمونه‌کارها بخش‌های اختیاری پروفایل هستند و در همین صفحه قابل مدیریت‌اند.</p>
         <div asp-validation-summary="All" class="text-danger" role="alert"></div>
         <div class="seller-profile-fields">
@@ -109,7 +118,7 @@
             <div class="seller-document">
                 <label asp-for="ImageOfNationalCode" class="seller-document-title">
                     <i class="fa fa-id-card-o" aria-hidden="true"></i> عکس کارت ملی
-                </label><span class="seller-field-requirement is-optional">اختیاری در ویرایش</span>
+                </label><span class="seller-field-requirement @(isInitialProfile ? "is-required" : "is-optional")">@(isInitialProfile ? "الزامی" : "اختیاری در ویرایش")</span>
                 <div class="seller-document-preview">
                     <img src="@(string.IsNullOrEmpty(Model.PhotoOfNationalCode) ? null : FilePaths.SellerInfoPath + Model.PhotoOfNationalCode)"
                          alt="عکس کارت ملی" ImageFile="1" />
@@ -127,7 +136,7 @@
             <div class="seller-document">
                 <label asp-for="ImageOfBusinessLicense" class="seller-document-title">
                     <i class="fa fa-file-text-o" aria-hidden="true"></i> عکس جواز کسب
-                </label><span class="seller-field-requirement is-optional">اختیاری در ویرایش</span>
+                </label><span class="seller-field-requirement @(isInitialProfile ? "is-required" : "is-optional")">@(isInitialProfile ? "الزامی" : "اختیاری در ویرایش")</span>
                 <div class="seller-document-preview">
                     <img src="@(string.IsNullOrEmpty(Model.PhotoOfBusinessLicense) ? null : FilePaths.SellerInfoPath + Model.PhotoOfBusinessLicense)"
                          alt="عکس جواز کسب" ImageFile="2" />
@@ -145,7 +154,7 @@
             <div class="seller-document">
                 <label asp-for="ImageCompanyLogo" class="seller-document-title">
                     <i class="fa fa-picture-o" aria-hidden="true"></i> لوگوی شرکت
-                </label><span class="seller-field-requirement is-optional">اختیاری در ویرایش</span>
+                </label><span class="seller-field-requirement @(isInitialProfile ? "is-required" : "is-optional")">@(isInitialProfile ? "الزامی" : "اختیاری در ویرایش")</span>
                 <div class="seller-document-preview">
                     <img src="@(string.IsNullOrEmpty(Model.CompanyLogo) ? null : FilePaths.SellerInfoPath + Model.CompanyLogo)"
                          alt="لوگوی شرکت" ImageFile="3" />
@@ -282,7 +291,14 @@
     <div class="seller-wizard-actions" role="group" aria-label="اقدامات تکمیل پرونده">
         <button type="button" class="seller-wizard-secondary" data-wizard-prev hidden>مرحلهٔ قبل</button>
         <button type="button" class="seller-wizard-secondary" data-wizard-next>مرحلهٔ بعدی</button>
-        <button type="button" class="seller-wizard-primary" data-wizard-submit>ارسال نهایی اطلاعات</button>
+        @if (canSubmitForReview)
+        {
+            <button type="button" class="seller-wizard-primary" data-wizard-submit>ارسال نهایی اطلاعات</button>
+        }
+        else
+        {
+            <span class="seller-wizard-note">ارسال نهایی جدید برای وضعیت فعلی پرونده از این مسیر فعال نیست.</span>
+        }
     </div>
 
     <div class="modal fade" id="sellerSubmitReviewModal" tabindex="-1" role="dialog"

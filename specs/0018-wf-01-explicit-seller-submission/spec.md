@@ -41,6 +41,18 @@ The reviewed UX-02 commit `3ceecefb309e58a66fc287e11728236e6b12c0e1` was not mer
 - The registration notification path is unchanged.
 - Active-store re-review policy remains WF-04 scope; the existing Active edit transition was not redesigned.
 
+## Review follow-up — new seller and submission scope
+
+- `ListOfPersonalInfo` now opens the three-step wizard for an owner with no profile, using an empty draft model. The primary management/summary action routes there. All step titles, required document labels and the action bar are visible.
+- The final submit button is shown only when the profile is absent or in `WaitingForCompleteInfoFromSeller`/`Rejected`. Pending, active and approved stores receive a neutral action-bar note instead.
+- The controller validates all three documents on the first submission. The service creates the profile, saves the documents, transitions state, stores the cycle/time and queues the notification in one transaction. Links and work samples are not required. A failed submission rolls back the profile and files.
+- Server-side submission scope:
+  - pending state returns idempotent success with the existing cycle/time;
+  - active and approved states return `SubmissionNotAllowed` and create no cycle, time or outbox row;
+  - initial draft and rejected states are allowed.
+- `ReviewSubmittedAtUtc` is written only when `force`/explicit submission starts a new cycle. Automatic cycles store `null`; a previous cycle's timestamp is never displayed for a new automatic cycle.
+- Edge covers a no-profile owner entering the wizard, three steps, required document labels, and cancel from the confirmation modal on every step. LocalDB covers the real initial submission, active/approved rejection, automatic-cycle null timestamp and repeated submission.
+
 ## Data and migration
 
 - Added nullable `Market.ReviewSubmittedAtUtc` (`datetime2`) and migration `20261206125912_AddSellerReviewSubmittedAt`.
@@ -49,18 +61,20 @@ The reviewed UX-02 commit `3ceecefb309e58a66fc287e11728236e6b12c0e1` was not mer
 
 ## Acceptance evidence
 
-- `dotnet build Window.sln --no-restore -m:2`: exit `0`, 0 errors (final incremental build 39.73s wall time).
-- `SellerDashboardChecks` build 13.19s; Edge run 65.29s, exit `0`.
+- `dotnet build Window.sln --no-restore -m:2`: exit `0`, 0 errors (final incremental build 10.34s wall time).
+- `SellerDashboardChecks` build 16.47s; Edge run 109.05s, exit `0`.
   - Three steps and action buttons at desktop/360px; sticky bar above mobile navigation; text and selected file preserved across steps.
   - Final modal opens from all steps, cancel creates no request, confirm submits.
   - Invalid required data returns step one with a field error.
   - Missing optional sections do not block opening the wizard or submission.
   - Saving without replacement preserves the existing document preview.
   - Employee profile access remains forbidden.
-- `SmsLoginChecks` build 9.36s; `db-only` LocalDB run 40.42s, exit `0`.
+- `SmsLoginChecks` build 17.31s; `db-only` LocalDB run 72.33s, exit `0`.
   - Draft save and optional link/work-sample saves create no cycle/outbox rows.
-  - Explicit submission stores state, cycle and submission time and queues the admin review.
-  - Repeated submission is idempotent; two concurrent submissions produce one cycle and one notification set.
+  - First submission with no existing profile creates the profile without links/work samples, stores fields/documents, state, cycle/time and queues the admin review.
+  - Active and approved stores return `SubmissionNotAllowed` with no cycle, time or outbox row.
+  - Explicit submission stores state, cycle and submission time; automatic cycles store no explicit time; repeated submission is idempotent.
+  - Two concurrent submissions produce one cycle and one notification set.
   - Resubmission after rejection creates a new cycle.
   - Employee submission does not succeed.
   - The migration upgrade suite still passes.

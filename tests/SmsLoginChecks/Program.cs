@@ -1374,6 +1374,8 @@ try
                     && savedMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
                     "The real edit moves both states to review");
                 Check(firstCycle is not null, "The real edit creates a review cycle");
+                Check(savedMarket.ReviewSubmittedAtUtc is null,
+                    "An automatic edit cycle does not store an explicit submission time");
                 Check(firstPathRows >= 1 && pathRows.GroupBy(row => row.RecipientMobile).All(group => group.Count() == 1),
                     "The real edit creates one outbox row per eligible admin");
             }
@@ -1895,6 +1897,123 @@ try
                 Headers = new HeaderDictionary(),
                 ContentType = "image/png"
             };
+
+            // First explicit submission for an owner with no profile yet.
+            var initialOwner = CreateUser("09100001903", legacyPassword, confirmed: true);
+            reviewDb.Users.Add(initialOwner);
+            await reviewDb.SaveChangesAsync();
+            var initialMarket = new Window.Domain.Entities.Market.Market
+            {
+                UserId = initialOwner.Id, MarketName = "فروشگاه اولین ارسال", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+            };
+            reviewDb.Market.Add(initialMarket);
+            await reviewDb.SaveChangesAsync();
+
+            var initialModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+            {
+                NationalCode = 1999999999, CompanyName = "شرکت اولین ارسال", Resume = "رزومه",
+                PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = countryId, StateId = stateId, CityId = cityId,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                ImageOfNationalCode = ProfileImage("initial-national.png"),
+                ImageOfBusinessLicense = ProfileImage("initial-license.png"),
+                ImageCompanyLogo = ProfileImage("initial-logo.png")
+            };
+            await using (var initialDb = new WindowDbContext(options))
+            {
+                var initialQueue = new SmsNotificationQueue(initialDb, sender, reviewConfig, clock,
+                    NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+                var initialService = new SellerService(initialDb, null!, null!, sender, initialQueue);
+                Check(await initialService.UpdateSellerPersonalInfoFromSellerPanel(initialModel, initialOwner.Id, submitForReview: true)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                    "The first submission creates the profile and succeeds without optional sections");
+            }
+            await using (var initialCheckDb = new WindowDbContext(options))
+            {
+                var initialProfile = await initialCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.UserId == initialOwner.Id);
+                var checkedMarket = await initialCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == initialMarket.Id);
+                var initialRows = await initialCheckDb.SmsNotificationOutbox
+                    .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{initialMarket.Id}:")).ToListAsync();
+                Check(initialProfile.CompanyName == "شرکت اولین ارسال"
+                    && initialProfile.PhotoOfNationalCode != null
+                    && initialProfile.PhotoOfBusinessLicense != null
+                    && initialProfile.CompanyLogo != null,
+                    "The first submission persists profile fields and all three documents");
+                Check(checkedMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                    && initialProfile.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
+                    "The first submission moves the new profile to review");
+                Check(checkedMarket.ReviewCycleId is not null && checkedMarket.ReviewSubmittedAtUtc is not null,
+                    "The first submission stores a cycle and its explicit submission time");
+                Check(initialRows.Count >= 1
+                    && initialRows.GroupBy(row => row.RecipientMobile).All(group => group.Count() == 1),
+                    "The first submission queues the admin review notification");
+                Check(!await initialCheckDb.MarketLinks.AnyAsync(item => item.UserId == initialOwner.Id)
+                    && !await initialCheckDb.MarketWorkSamle.AnyAsync(item => item.UserId == initialOwner.Id),
+                    "Links and work samples are not required for the first submission");
+            }
+
+            Console.WriteLine("PASS: first explicit submission creates the profile without optional sections.");
+
+            // The new explicit action is not available for active or approved stores.
+            var blockedOwner = CreateUser("09100001904", legacyPassword, confirmed: true);
+            reviewDb.Users.Add(blockedOwner);
+            await reviewDb.SaveChangesAsync();
+            var blockedMarket = new Window.Domain.Entities.Market.Market
+            {
+                UserId = blockedOwner.Id, MarketName = "فروشگاه فعال بدون ارسال جدید", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
+            };
+            reviewDb.Market.Add(blockedMarket);
+            await reviewDb.SaveChangesAsync();
+            reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
+            {
+                UserId = blockedOwner.Id, MarketId = blockedMarket.Id, NationalCode = 1888888888,
+                CompanyName = "شرکت فعال", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = countryId, StateId = stateId, CityId = cityId,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount,
+                PhotoOfBusinessLicense = "license.jpg", PhotoOfNationalCode = "national.jpg", CompanyLogo = "logo.jpg"
+            });
+            await reviewDb.SaveChangesAsync();
+            var blockedModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+            {
+                NationalCode = 1888888888, CompanyName = "شرکت فعال", Resume = "رزومه",
+                PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = countryId, StateId = stateId, CityId = cityId,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+            };
+            await using (var blockedDb = new WindowDbContext(options))
+            {
+                var blockedService = new SellerService(blockedDb, null!, null!, sender, null);
+                Check(await blockedService.UpdateSellerPersonalInfoFromSellerPanel(blockedModel, blockedOwner.Id, submitForReview: true)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.SubmissionNotAllowed,
+                    "An active store cannot use the new WF-01 submission action");
+            }
+            await using (var acceptedDb = new WindowDbContext(options))
+            {
+                var acceptedMarket = await acceptedDb.Market.SingleAsync(item => item.Id == blockedMarket.Id);
+                var acceptedProfile = await acceptedDb.MarketPersonalInfo.SingleAsync(item => item.UserId == blockedOwner.Id);
+                acceptedMarket.MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.AcceptedPersonalInformation;
+                acceptedProfile.MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.AcceptedPersonalInformation;
+                await acceptedDb.SaveChangesAsync();
+                var acceptedService = new SellerService(acceptedDb, null!, null!, sender, null);
+                Check(await acceptedService.UpdateSellerPersonalInfoFromSellerPanel(blockedModel, blockedOwner.Id, submitForReview: true)
+                    == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.SubmissionNotAllowed,
+                    "An approved store cannot use the new WF-01 submission action");
+            }
+            await using (var blockedCheckDb = new WindowDbContext(options))
+            {
+                var blockedState = await blockedCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == blockedMarket.Id);
+                Check(blockedState.ReviewCycleId is null && blockedState.ReviewSubmittedAtUtc is null,
+                    "Rejected active/approved submission leaves no cycle or submission time");
+                Check(!await blockedCheckDb.SmsNotificationOutbox.AnyAsync(row => row.EventKey.StartsWith($"SellerReviewRequested:{blockedMarket.Id}:")),
+                    "Rejected active/approved submission creates no review notification");
+            }
+
+            Console.WriteLine("PASS: active/approved stores cannot use WF-01; automatic cycles store no explicit time.");
 
             async Task CreateImageStoreAsync(ulong userId, ulong marketId, string previousLogo)
             {

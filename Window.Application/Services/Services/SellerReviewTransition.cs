@@ -31,7 +31,9 @@ public static class SellerReviewTransition
         if (newCycle)
         {
             market.ReviewCycleId = Guid.NewGuid();
-            market.ReviewSubmittedAtUtc = DateTime.UtcNow;
+            // Only an explicit submission records the submission time. Automatic edits
+            // may start a cycle but must not borrow or invent an explicit timestamp.
+            market.ReviewSubmittedAtUtc = force ? DateTime.UtcNow : null;
         }
         var profile = await db.MarketPersonalInfo.FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete, ct);
         if (profile != null) profile.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;

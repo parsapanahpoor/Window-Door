@@ -41,13 +41,8 @@ public class SellerPersonalInfoController : SellerBaseController
 
     #region Manage Link For Redirect To Currect Action
 
-    public async Task<IActionResult> ManagePersonalInfoLink()
-    {
-        if (await _sellerService.IsExistSellerPersonalInformations(User.GetUserId()))
-            return RedirectToAction(nameof(ListOfPersonalInfo));
-
-        return RedirectToAction(nameof(AddPersonalInfo));
-    }
+    public IActionResult ManagePersonalInfoLink()
+        => RedirectToAction(nameof(ListOfPersonalInfo));
 
     #endregion
 
@@ -342,10 +337,26 @@ public class SellerPersonalInfoController : SellerBaseController
 
     public async Task<IActionResult> ListOfPersonalInfo()
     {
-        if (!await _sellerService.IsSellerMaster(User.GetUserId())) return Forbid();
+        var userId = User.GetUserId();
+        if (!await _sellerService.IsSellerMaster(userId)) return Forbid();
 
-        var model = await _sellerService.FillOwnerPersonalInfoViewModel(User.GetUserId());
-        if (model == null) return RedirectToAction(nameof(ManagePersonalInfoLink));
+        var model = await _sellerService.FillOwnerPersonalInfoViewModel(userId);
+        var isInitial = model == null;
+        if (isInitial)
+        {
+            model = new ListOfPersonalInfoViewModel
+            {
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller,
+                MarketLinks = new(),
+                MarketWorkSamples = new(),
+                MarketChargeInfos = new()
+            };
+        }
+
+        ViewData["IsInitialProfile"] = isInitial;
+        ViewData["CanSubmitForReview"] = isInitial
+            || model.MarketPersonalsInfoState is Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+                or Window.Domain.Entities.Market.MarketPersonalsInfoState.Rejected;
 
         await LoadProfileLocations(model);
         return View(model);
@@ -454,6 +465,8 @@ public class SellerPersonalInfoController : SellerBaseController
         var userId = User.GetUserId();
         if (!await _sellerService.IsSellerMaster(userId)) return Forbid();
         ViewData["WizardStep"] = "info";
+        var isInitial = !await _sellerService.IsExistAnySellerInfo(userId);
+        ViewData["IsInitialProfile"] = isInitial;
 
         // This view model is shared with the admin panel. Only validate fields the seller can edit.
         string[] editableFields =
@@ -490,32 +503,68 @@ public class SellerPersonalInfoController : SellerBaseController
                 SetFieldError(key, $"{label} باید فایل JPG یا PNG باشد.");
         }
 
-        ValidateOptionalImage(model.ImageOfNationalCode, nameof(model.ImageOfNationalCode), "عکس کارت ملی");
-        ValidateOptionalImage(model.ImageOfBusinessLicense, nameof(model.ImageOfBusinessLicense), "عکس جواز کسب");
-        ValidateOptionalImage(model.ImageCompanyLogo, nameof(model.ImageCompanyLogo), "لوگوی شرکت");
-
-        if (ModelState.IsValid)
+        void ValidateRequiredImage(IFormFile? file, string key, string label)
         {
-            var result = await _sellerService.UpdateSellerPersonalInfoFromSellerPanel(model, userId, submitForReview);
-            if (result == UpdateSellerPersonalInfoResul.Success)
-            {
-                if (submitForReview)
-                {
-                    TempData[SuccessMessage] = "پرونده برای بررسی پشتیبانی ارسال شد.";
-                    return RedirectToAction("Index", "Home", new { area = "Seller" });
-                }
+            if (file is null)
+                SetFieldError(key, $"{label} الزامی است؛ لطفاً فایل را دوباره انتخاب کنید.");
+            else if (!file.IsImage())
+                SetFieldError(key, $"{label} باید فایل JPG یا PNG باشد.");
+        }
 
-                TempData[SuccessMessage] = "تغییرات اطلاعات فروشگاه ذخیره شد.";
-                return RedirectToAction(nameof(ListOfPersonalInfo));
+        if (isInitial)
+        {
+            ValidateRequiredImage(model.ImageOfNationalCode, nameof(model.ImageOfNationalCode), "عکس کارت ملی");
+            ValidateRequiredImage(model.ImageOfBusinessLicense, nameof(model.ImageOfBusinessLicense), "عکس جواز کسب");
+            ValidateRequiredImage(model.ImageCompanyLogo, nameof(model.ImageCompanyLogo), "لوگوی شرکت");
+        }
+        else
+        {
+            ValidateOptionalImage(model.ImageOfNationalCode, nameof(model.ImageOfNationalCode), "عکس کارت ملی");
+            ValidateOptionalImage(model.ImageOfBusinessLicense, nameof(model.ImageOfBusinessLicense), "عکس جواز کسب");
+            ValidateOptionalImage(model.ImageCompanyLogo, nameof(model.ImageCompanyLogo), "لوگوی شرکت");
+        }
+
+        async Task SetWizardFlagsAsync(bool initial)
+        {
+            var state = await _sellerService.GetSellersInfosState(userId);
+            ViewData["IsInitialProfile"] = initial;
+            ViewData["CanSubmitForReview"] = initial || state is "WaitingForCompleteInfoFromSeller" or "Rejected";
+        }
+
+        await SetWizardFlagsAsync(isInitial);
+
+        if (!ModelState.IsValid)
+            return View(nameof(ListOfPersonalInfo), model);
+
+        var result = await _sellerService.UpdateSellerPersonalInfoFromSellerPanel(model, userId, submitForReview);
+        if (result == UpdateSellerPersonalInfoResul.Success)
+        {
+            if (submitForReview)
+            {
+                TempData[SuccessMessage] = "پرونده برای بررسی پشتیبانی ارسال شد.";
+                return RedirectToAction("Index", "Home", new { area = "Seller" });
             }
-            if (result == UpdateSellerPersonalInfoResul.ImagesNotFound)
-                ModelState.AddModelError(string.Empty, "تصاویر انتخاب‌شده باید فایل معتبر JPG یا PNG باشند.");
-            else
-                ModelState.AddModelError(string.Empty, "ذخیره یا ارسال تغییرات ممکن نشد. دوباره تلاش کنید.");
+
+            TempData[SuccessMessage] = "تغییرات اطلاعات فروشگاه ذخیره شد.";
+            return RedirectToAction(nameof(ListOfPersonalInfo));
+        }
+
+        if (result == UpdateSellerPersonalInfoResul.SubmissionNotAllowed)
+            ModelState.AddModelError(string.Empty, "ارسال نهایی برای وضعیت فعلی پرونده مجاز نیست.");
+        else if (result == UpdateSellerPersonalInfoResul.ImagesNotFound)
+            ModelState.AddModelError(string.Empty, "تصاویر انتخاب‌شده باید فایل معتبر JPG یا PNG باشند.");
+        else
+            ModelState.AddModelError(string.Empty, "ذخیره یا ارسال تغییرات ممکن نشد. دوباره تلاش کنید.");
+
+        if (isInitial)
+        {
+            await SetWizardFlagsAsync(true);
+            return View(nameof(ListOfPersonalInfo), model);
         }
 
         var saved = await _sellerService.FillOwnerPersonalInfoViewModel(userId);
         if (saved == null) return RedirectToAction(nameof(ManagePersonalInfoLink));
+        await SetWizardFlagsAsync(false);
         return View(nameof(ListOfPersonalInfo), saved);
     }
     #endregion

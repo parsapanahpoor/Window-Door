@@ -47,6 +47,7 @@ builder.Services.AddScoped(provider =>
             UserId = fixture is "employee" or "employee-rejected" ? 2UL : 1UL
         }),
         nameof(ISellerService.IsExistSellerPersonalInformations) => Task.FromResult(fixture != "pending"),
+        nameof(ISellerService.IsExistAnySellerInfo) => Task.FromResult(fixture != "pending"),
         nameof(ISellerService.GetStoreProfileProgressAsync) => Task.FromResult<StoreProfileProgress?>(fixture switch
         {
             "pending" => new(false, false, false, MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller),
@@ -62,7 +63,7 @@ builder.Services.AddScoped(provider =>
             _ => new(true, true, true, MarketPersonalsInfoState.ActiveMarketAccount)
         }),
         nameof(ISellerService.FillListOfPersonalInfoViewModel) or nameof(ISellerService.FillOwnerPersonalInfoViewModel) =>
-            Task.FromResult(new ListOfPersonalInfoViewModel
+            Task.FromResult<ListOfPersonalInfoViewModel?>(fixture == "pending" ? null : new ListOfPersonalInfoViewModel
         {
             CompanyName = "فروشگاه نمونه", NationalCode = 123456789, PeriodTimesOfWork = "۸ تا ۱۶",
             CountryId = 1, StateId = 2, CityId = 3, Resume = "رزومهٔ نمونه", WorkAddress = "آدرس نمونه",
@@ -812,12 +813,36 @@ await page.GotoAsync(ownerProfilePath);
 await Assertions.Expect(page.Locator(".seller-document img[ImageFile='1']")).ToHaveAttributeAsync("src",
     new System.Text.RegularExpressions.Regex("national\\.jpg"));
 
+await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "pending" });
+await page.GotoAsync(managePath);
+var firstProfileAction = page.Locator(".seller-status-summary-action");
+await Assertions.Expect(firstProfileAction).ToHaveAttributeAsync("href", "/Seller/SellerPersonalInfo/ManagePersonalInfoLink");
+await firstProfileAction.ClickAsync();
+await Assertions.Expect(page).ToHaveURLAsync(ownerProfilePath);
+await Assertions.Expect(page.Locator("[data-wizard-target]")).ToHaveCountAsync(3);
+await Assertions.Expect(page.Locator("[data-wizard-submit]")).ToBeVisibleAsync();
+await Assertions.Expect(page.Locator(".seller-document .seller-field-requirement.is-required")).ToHaveCountAsync(3);
+foreach (var step in new[] { "info", "links", "samples" })
+{
+    await page.Locator($"[data-wizard-target='{step}']").ClickAsync();
+    await page.Locator("[data-wizard-submit]").ClickAsync();
+    await Assertions.Expect(page.Locator("#sellerSubmitReviewModal")).ToBeVisibleAsync();
+    await page.Locator("#sellerSubmitReviewModal .modal-footer [data-dismiss=modal]").ClickAsync();
+    await Assertions.Expect(page.Locator("#sellerSubmitReviewModal")).ToBeHiddenAsync();
+}
+await Assertions.Expect(page).ToHaveURLAsync(ownerProfilePath);
+Require(await page.Locator(".seller-operation-notices").CountAsync() == 0,
+    "new-seller confirmation cancel does not submit or create a profile");
+
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 await page.GotoAsync(managePath);
 Require(await page.Locator("a[href='/Seller/SellerPersonalInfo/ListOfPersonalInfo']").CountAsync() >= 1,
     "owner management page keeps the profile view/edit action");
 Require(await page.Locator("a[href='/Seller/SellerPersonalInfo/MarketChargeInformation']").CountAsync() >= 1,
     "owner management page keeps the charge information action");
+await page.GotoAsync(ownerProfilePath);
+await Assertions.Expect(page.Locator("[data-wizard-submit]")).ToHaveCountAsync(0);
+await Assertions.Expect(page.Locator(".seller-wizard-note")).ToContainTextAsync("فعال نیست");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 var chargeInfoResponse = await page.GotoAsync(new Uri(baseUrl, "/Seller/SellerPersonalInfo/MarketChargeInformation").AbsoluteUri);

@@ -1185,14 +1185,34 @@ namespace Window.Application.Services.Services
                     new object[] { userId });
             }
 
-            var sellerPersonalInfo = await _context.MarketPersonalInfo.Include(p => p.Market).FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete && !p.Market.IsDelete && p.Market.UserId == userId);
-            if (sellerPersonalInfo == null) return UpdateSellerPersonalInfoResul.NotFound;
+            var market = await _context.Market.FirstOrDefaultAsync(m => m.UserId == userId && !m.IsDelete);
+            if (market == null) return UpdateSellerPersonalInfoResul.NotFound;
 
-            // A retry after a successful submit in the same cycle is idempotent.
-            if (submitForReview
-                && sellerPersonalInfo.Market.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
-                && sellerPersonalInfo.Market.ReviewCycleId != null)
-                return UpdateSellerPersonalInfoResul.Success;
+            var sellerPersonalInfo = await _context.MarketPersonalInfo.Include(p => p.Market).FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete && !p.Market.IsDelete && p.Market.UserId == userId);
+            var isNewProfile = sellerPersonalInfo == null;
+
+            if (isNewProfile)
+            {
+                if (!submitForReview) return UpdateSellerPersonalInfoResul.NotFound;
+
+                sellerPersonalInfo = new MarketPersonalInfo
+                {
+                    UserId = userId,
+                    MarketId = market.Id,
+                    MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+                };
+                _context.MarketPersonalInfo.Add(sellerPersonalInfo);
+            }
+            else if (submitForReview)
+            {
+                // A retry after a successful submit in the same cycle is idempotent.
+                if (sellerPersonalInfo.Market.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations)
+                    return UpdateSellerPersonalInfoResul.Success;
+
+                if (sellerPersonalInfo.Market.MarketPersonalsInfoState is not (MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+                    or MarketPersonalsInfoState.Rejected))
+                    return UpdateSellerPersonalInfoResul.SubmissionNotAllowed;
+            }
 
             #endregion
 
@@ -1202,12 +1222,15 @@ namespace Window.Application.Services.Services
                 (info.ImageOfBusinessLicense, sellerPersonalInfo.PhotoOfBusinessLicense, name => sellerPersonalInfo.PhotoOfBusinessLicense = name),
                 (info.ImageOfNationalCode, sellerPersonalInfo.PhotoOfNationalCode, name => sellerPersonalInfo.PhotoOfNationalCode = name)
             };
+            if (isNewProfile && replacements.Any(image => image.File is null))
+                return UpdateSellerPersonalInfoResul.ImagesNotFound;
             if (replacements.Any(image => image.File != null && !image.File.IsImage()))
                 return UpdateSellerPersonalInfoResul.ImagesNotFound;
 
             #region Detect a real change and the review cycle
 
-            var hasChanges = sellerPersonalInfo.NationalCode != info.NationalCode
+            var hasChanges = isNewProfile
+                || sellerPersonalInfo.NationalCode != info.NationalCode
                 || sellerPersonalInfo.CompanyName != info.CompanyName
                 || sellerPersonalInfo.Resume != info.Resume
                 || sellerPersonalInfo.PeriodTimesOfWork != info.PeriodTimesOfWork
