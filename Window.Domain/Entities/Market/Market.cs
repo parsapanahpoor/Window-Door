@@ -26,6 +26,9 @@ namespace Window.Domain.Entities.Market
         /// <summary>Identity of the current review request cycle; a new value starts a new cycle.</summary>
         public Guid? ReviewCycleId { get; set; }
 
+        /// <summary>UTC time of the successful explicit review submission for the current cycle.</summary>
+        public DateTime? ReviewSubmittedAtUtc { get; set; }
+
         #endregion
 
         #region relations

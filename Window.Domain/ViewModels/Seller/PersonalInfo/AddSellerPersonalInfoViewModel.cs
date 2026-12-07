@@ -74,6 +74,7 @@ namespace Window.Domain.ViewModels.Seller.PersonalInfo
         Success,
         Faild,
         ImagesNotFound,
-        NotFound
+        NotFound,
+        SubmissionNotAllowed
     }
 }
