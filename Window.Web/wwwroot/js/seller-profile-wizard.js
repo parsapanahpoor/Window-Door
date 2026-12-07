@@ -7,6 +7,7 @@
     const stepButtons = Array.from(root.querySelectorAll('[data-wizard-target]'));
     const previous = root.querySelector('[data-wizard-prev]');
     const next = root.querySelector('[data-wizard-next]');
+    const save = root.querySelector('[data-wizard-save]');
     const openSubmit = root.querySelector('[data-wizard-submit]');
     const form = document.getElementById('seller-profile-form');
     const submitFlag = document.getElementById('SubmitForReview');
@@ -16,7 +17,7 @@
 
     if (!order.includes(current)) current = 'info';
 
-    function setStep(step) {
+    function setStep(step, moveFocus = true) {
         if (!order.includes(step)) step = 'info';
         current = step;
         root.dataset.wizardReady = 'true';
@@ -34,11 +35,13 @@
 
         previous.hidden = step === 'info';
         next.hidden = step === 'samples';
+        if (save) save.hidden = step !== 'info';
 
         const heading = sections.find(section => section.dataset.wizardStep === step)?.querySelector('h2');
-        if (heading) {
+        if (heading && moveFocus) {
             heading.tabIndex = -1;
             heading.focus({ preventScroll: true });
+            root.scrollIntoView({ block: 'start' });
         }
     }
 
@@ -76,7 +79,8 @@
         if (!confirm?.disabled && submitFlag) submitFlag.value = 'false';
     });
 
-    setStep(current);
+    setStep(current, false);
+    form?.querySelector('.input-validation-error')?.focus();
 
     window.sellerWizard = {
         setStep,
