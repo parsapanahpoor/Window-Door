@@ -822,6 +822,13 @@ await Assertions.Expect(page).ToHaveURLAsync(ownerProfilePath);
 await Assertions.Expect(page.Locator("[data-wizard-target]")).ToHaveCountAsync(3);
 await Assertions.Expect(page.Locator("[data-wizard-submit]")).ToBeVisibleAsync();
 await Assertions.Expect(page.Locator(".seller-document .seller-field-requirement.is-required")).ToHaveCountAsync(3);
+var newSellerSubmissionPosts = new List<string>();
+void TrackNewSellerSubmission(object? sender, Microsoft.Playwright.IRequest request)
+{
+    if (request.Method == "POST" && request.Url.Contains("UpdateSellerPersonlInfo", StringComparison.OrdinalIgnoreCase))
+        newSellerSubmissionPosts.Add(request.Url);
+}
+page.Request += TrackNewSellerSubmission;
 foreach (var step in new[] { "info", "links", "samples" })
 {
     await page.Locator($"[data-wizard-target='{step}']").ClickAsync();
@@ -830,7 +837,10 @@ foreach (var step in new[] { "info", "links", "samples" })
     await page.Locator("#sellerSubmitReviewModal .modal-footer [data-dismiss=modal]").ClickAsync();
     await Assertions.Expect(page.Locator("#sellerSubmitReviewModal")).ToBeHiddenAsync();
 }
+page.Request -= TrackNewSellerSubmission;
 await Assertions.Expect(page).ToHaveURLAsync(ownerProfilePath);
+Require(newSellerSubmissionPosts.Count == 0,
+    "new-seller step navigation and confirmation cancel post no final submission");
 Require(await page.Locator(".seller-operation-notices").CountAsync() == 0,
     "new-seller confirmation cancel does not submit or create a profile");
 

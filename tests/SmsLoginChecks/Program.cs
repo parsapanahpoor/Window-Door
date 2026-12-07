@@ -2060,6 +2060,103 @@ try
             Console.WriteLine("PASS: active/approved stores cannot use WF-01; automatic cycles store no explicit time.");
             Console.WriteLine("PASS: active/approved stores without a profile are rejected before profile creation.");
 
+            // Focused early-review regression: draft save, link, modal work sample and the
+            // shared video/cheque transition must not move a draft/rejected store.
+            var earlyOwner = CreateUser("09100001907", legacyPassword, confirmed: true);
+            reviewDb.Users.Add(earlyOwner);
+            await reviewDb.SaveChangesAsync();
+            var earlyMarket = new Window.Domain.Entities.Market.Market
+            {
+                UserId = earlyOwner.Id, MarketName = "فروشگاه رگرسیون ورود زودهنگام", CreateDate = DateTime.Now,
+                IsDelete = false,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+            };
+            reviewDb.Market.Add(earlyMarket);
+            await reviewDb.SaveChangesAsync();
+            var earlyProfile = new Window.Domain.Entities.Market.MarketPersonalInfo
+            {
+                UserId = earlyOwner.Id, MarketId = earlyMarket.Id, NationalCode = 1666666666,
+                CompanyName = "شرکت رگرسیون", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = countryId, StateId = stateId, CityId = cityId,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
+                MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller,
+                PhotoOfBusinessLicense = "license.jpg", PhotoOfNationalCode = "national.jpg", CompanyLogo = "logo.jpg"
+            };
+            reviewDb.MarketPersonalInfo.Add(earlyProfile);
+            await reviewDb.SaveChangesAsync();
+            var earlyQueue = new SmsNotificationQueue(reviewDb, sender, reviewConfig, clock,
+                NullLogger<SmsNotificationQueue>.Instance, scopeFactory);
+            var earlyService = new SellerService(reviewDb, null!, null!, sender, earlyQueue);
+            var earlyModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+            {
+                NationalCode = 1666666666, CompanyName = "شرکت رگرسیون ویرایش‌شده", Resume = "رزومه",
+                PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
+                CountryId = countryId, StateId = stateId, CityId = cityId,
+                SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
+            };
+            Check(await earlyService.UpdateSellerPersonalInfoFromSellerPanel(earlyModel, earlyOwner.Id)
+                == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                "Draft profile save succeeds without submission");
+            Check(await earlyService.AddSellerLinksFromSeller(new Window.Domain.ViewModels.Seller.PersonalInfo.AddSellerLinksViewModel
+                {
+                    UserId = earlyOwner.Id, LinkTitle = "لینک رگرسیون", LinkValue = "https://example.test/regression"
+                }) == Window.Domain.ViewModels.Seller.PersonalInfo.AddSellerLinksResult.Success,
+                "Draft link save succeeds without submission");
+            Check(await earlyService.AddSellerWorkSampleInModal(new Window.Domain.ViewModels.Seller.PersonalInfo.AddSellerWorkSampleViewModel
+                {
+                    UserId = earlyOwner.Id, WorkSampleTitle = "نمونه‌کار رگرسیون", WorkSampleImage = "regression.jpg"
+                }), "Draft modal work-sample save succeeds without submission");
+            await earlyService.UpdateSellerStateAfterEditPersonalInfo(earlyOwner.Id);
+            await using (var earlyCheckDb = new WindowDbContext(options))
+            {
+                var checkedMarket = await earlyCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == earlyMarket.Id);
+                var checkedProfile = await earlyCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.Id == earlyProfile.Id);
+                var reviewRows = await earlyCheckDb.SmsNotificationOutbox.AsNoTracking()
+                    .Where(row => row.Kind == Window.Domain.Entities.Notification.SmsNotificationKind.SellerReviewRequestedAdmin
+                        && row.EventKey.StartsWith($"SellerReviewRequested:{earlyMarket.Id}:"))
+                    .ToListAsync();
+                Check(checkedMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+                    && checkedProfile.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+                    && checkedMarket.ReviewCycleId is null
+                    && checkedMarket.ReviewSubmittedAtUtc is null
+                    && reviewRows.Count == 0,
+                    "Draft save, link, work sample and shared transition create no review state or Outbox row");
+            }
+
+            earlyMarket.MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.Rejected;
+            earlyProfile.MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.Rejected;
+            await reviewDb.SaveChangesAsync();
+            earlyModel.CompanyName = "شرکت رگرسیون ردشده";
+            Check(await earlyService.UpdateSellerPersonalInfoFromSellerPanel(earlyModel, earlyOwner.Id)
+                == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
+                "Rejected draft save succeeds without submission");
+            Check(await earlyService.AddSellerLinksFromSeller(new Window.Domain.ViewModels.Seller.PersonalInfo.AddSellerLinksViewModel
+                {
+                    UserId = earlyOwner.Id, LinkTitle = "لینک ردشده", LinkValue = "https://example.test/rejected"
+                }) == Window.Domain.ViewModels.Seller.PersonalInfo.AddSellerLinksResult.Success,
+                "Rejected link save succeeds without submission");
+            Check(await earlyService.AddSellerWorkSampleInModal(new Window.Domain.ViewModels.Seller.PersonalInfo.AddSellerWorkSampleViewModel
+                {
+                    UserId = earlyOwner.Id, WorkSampleTitle = "نمونه‌کار ردشده", WorkSampleImage = "rejected.jpg"
+                }), "Rejected modal work-sample save succeeds without submission");
+            await earlyService.UpdateSellerStateAfterEditPersonalInfo(earlyOwner.Id);
+            await using (var rejectedCheckDb = new WindowDbContext(options))
+            {
+                var checkedMarket = await rejectedCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == earlyMarket.Id);
+                var checkedProfile = await rejectedCheckDb.MarketPersonalInfo.AsNoTracking().SingleAsync(item => item.Id == earlyProfile.Id);
+                var reviewRows = await rejectedCheckDb.SmsNotificationOutbox.AsNoTracking()
+                    .Where(row => row.Kind == Window.Domain.Entities.Notification.SmsNotificationKind.SellerReviewRequestedAdmin
+                        && row.EventKey.StartsWith($"SellerReviewRequested:{earlyMarket.Id}:"))
+                    .ToListAsync();
+                Check(checkedMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.Rejected
+                    && checkedProfile.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.Rejected
+                    && checkedMarket.ReviewCycleId is null
+                    && checkedMarket.ReviewSubmittedAtUtc is null
+                    && reviewRows.Count == 0,
+                    "Rejected draft save, link, work sample and shared transition create no review state or Outbox row");
+            }
+            Console.WriteLine("PASS: draft/rejected auto-save paths create no review state or Outbox rows.");
+
             async Task CreateImageStoreAsync(ulong userId, ulong marketId, string previousLogo)
             {
                 File.WriteAllBytes(Path.Combine(sellerMainPath, previousLogo), imageBytes);

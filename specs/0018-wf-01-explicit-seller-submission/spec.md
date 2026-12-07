@@ -56,6 +56,21 @@ The reviewed UX-02 commit `3ceecefb309e58a66fc287e11728236e6b12c0e1` was not mer
 - For existing profiles in states where explicit submission is blocked but normal editing is still allowed, the information step shows a visible «ذخیرهٔ تغییرات» action. It submits with `submitForReview=false` and does not open the final-submission modal. Active-store re-review policy remains WF-04.
 - Edge covers a no-profile owner entering the wizard, three steps, required document labels, cancel from the confirmation modal on every step, and the normal save action for an active/approved store. LocalDB covers the real initial submission, active/approved rejection with and without a profile, automatic-cycle null timestamp and repeated submission.
 
+## Early-review regression check — 2026-12-07
+
+- The reviewed reference is `ff86164291fe1e79a887085678f3188235d69c89`.
+- No remote release branch or PR ref contained that commit. `master` (`04bc9fc...`) and `develop` (`4966a02...`) do not contain spec 0018 or the transition guard, so a merged/squash release candidate SHA could not be confirmed.
+- On the reference branch, focused LocalDB tests with the real fake SMS queue were run for `WaitingForCompleteInfoFromSeller` and `Rejected`:
+  - normal draft save;
+  - link save;
+  - modal work-sample save;
+  - the shared video/cheque transition (`UpdateSellerStateAfterEditPersonalInfo`).
+  - All left state, `ReviewCycleId`, `ReviewSubmittedAtUtc` and `SellerReviewRequestedAdmin` outbox rows unchanged.
+- Edge request tracking confirmed that step navigation and confirmation cancel issue no POST to `UpdateSellerPersonlInfo`.
+- The reported early-entry behavior did not reproduce on the reviewed reference. No product logic was changed speculatively; explicit submission, idempotency, concurrent submission and rejection-resubmission tests still pass.
+- The focused branch `codex/fix/wf-01-early-review` starts from `ff86164` and contains only regression tests/spec evidence. On that branch: solution build 7.39s; SellerDashboardChecks build 12.95s and Edge 65.60s; SmsLoginChecks build 9.26s and `db-only` 47.28s; `git diff --check` passed.
+- If the actual release candidate later proves different, rerun these tests on that exact SHA before release.
+
 ## Data and migration
 
 - Added nullable `Market.ReviewSubmittedAtUtc` (`datetime2`) and migration `20261206125912_AddSellerReviewSubmittedAt`.
