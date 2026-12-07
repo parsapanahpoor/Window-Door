@@ -11,6 +11,7 @@ using Window.Application.Extensions;
 using Window.Application.Generators;
 using Window.Application.Interfaces;
 using Window.Application.Security;
+using Window.Application.Services;
 using Window.Application.Services.Implementation;
 using Window.Application.Services.Interfaces;
 using Window.Application.StaticTools;
@@ -249,7 +250,16 @@ namespace Window.Application.Services.Services
             return _context.Market.AsNoTracking()
                 .Where(market => market.Id == marketId && market.UserId == userId && !market.IsDelete)
                 .Select(market => new StoreProfileProgress(
-                    _context.MarketPersonalInfo.Any(info => info.MarketId == market.Id && info.UserId == userId && !info.IsDelete),
+                    _context.MarketPersonalInfo.Any(info => info.MarketId == market.Id && info.UserId == userId && !info.IsDelete
+                        && info.NationalCode > 0
+                        && info.CompanyName != null && info.CompanyName.Trim() != ""
+                        && info.Resume != null && info.Resume.Trim() != ""
+                        && info.PeriodTimesOfWork != null && info.PeriodTimesOfWork.Trim() != ""
+                        && info.WorkAddress != null && info.WorkAddress.Trim() != ""
+                        && info.CountryId != null && info.StateId != null && info.CityId != null
+                        && info.CompanyLogo != null && info.CompanyLogo.Trim() != ""
+                        && info.PhotoOfBusinessLicense != null && info.PhotoOfBusinessLicense.Trim() != ""
+                        && info.PhotoOfNationalCode != null && info.PhotoOfNationalCode.Trim() != ""),
                     _context.MarketLinks.Any(link => link.MarketId == market.Id && link.UserId == userId && !link.IsDelete
                         && link.LinkTitle != null && link.LinkTitle.Trim() != "" && link.LinkValue != null && link.LinkValue.Trim() != ""),
                     _context.MarketWorkSamle.Any(sample => sample.MarketId == market.Id && sample.UserId == userId && !sample.IsDelete
@@ -257,6 +267,47 @@ namespace Window.Application.Services.Services
                         && sample.WorkSampleImage != null && sample.WorkSampleImage.Trim() != ""),
                     market.MarketPersonalsInfoState))
                 .FirstOrDefaultAsync();
+        }
+
+        public async Task<SellerStatusSummary?> GetSellerStatusSummaryAsync(ulong userId)
+        {
+            var market = await _context.Market.AsNoTracking()
+                .Where(item => !item.IsDelete && item.UserId == userId)
+                .Select(item => new { item.Id, item.MarketPersonalsInfoState, item.ReviewSubmittedAtUtc })
+                .FirstOrDefaultAsync();
+
+            // Employees share the store but never receive the owner-only status summary.
+            if (market is null) return null;
+
+            var progress = await GetStoreProfileProgressAsync(userId, market.Id);
+            var rejectNote = await _context.MarketPersonalInfo.AsNoTracking()
+                .Where(info => !info.IsDelete && info.MarketId == market.Id)
+                .Select(info => info.RejectDescription)
+                .FirstOrDefaultAsync();
+            var latestChargeEndDate = await _context.MarketChargeInfo.AsNoTracking()
+                .Where(charge => !charge.IsDelete && charge.MarketId == market.Id)
+                .OrderByDescending(charge => charge.EndDate)
+                .Select(charge => (DateTime?)charge.EndDate)
+                .FirstOrDefaultAsync();
+            var now = DateTime.Now;
+            var hasActiveCoverage = latestChargeEndDate is { } end && end > DateTime.MinValue && end >= now;
+            var paymentAllowed = await HasMarketStateForPayAccountCharge(userId);
+
+            // Display-only rule: the summary treats a covered period as current without
+            // normalizing the market or charge records. Payment/renewal actions keep their
+            // existing rules and normalization paths.
+            var renewalAllowed = !hasActiveCoverage;
+
+            return SellerStatusSummaryFactory.Create(
+                true,
+                market.MarketPersonalsInfoState,
+                progress,
+                rejectNote,
+                latestChargeEndDate,
+                paymentAllowed,
+                renewalAllowed,
+                now,
+                market.ReviewSubmittedAtUtc);
         }
 
         public async Task<Market?> GetMarketByUserId(ulong userId)
@@ -846,16 +897,33 @@ namespace Window.Application.Services.Services
             return true;
         }
 
-        public async Task<ListOfPersonalInfoViewModel> FillListOfPersonalInfoViewModel(ulong userId)
+        public Task<ListOfPersonalInfoViewModel> FillListOfPersonalInfoViewModel(ulong userId)
+            => FillPersonalInfoViewModel(userId, includeIncomplete: false, requireOwner: false);
+
+        public async Task<ListOfPersonalInfoViewModel> FillOwnerPersonalInfoViewModel(ulong userId)
+        {
+            var isOwner = await _context.Market.AnyAsync(p => !p.IsDelete && p.UserId == userId);
+            if (!isOwner) return null;
+
+            return await FillPersonalInfoViewModel(userId, includeIncomplete: true, requireOwner: true);
+        }
+
+        private async Task<ListOfPersonalInfoViewModel> FillPersonalInfoViewModel(ulong userId, bool includeIncomplete, bool requireOwner)
         {
             #region Validation User
 
             var user = await _context.Users.FirstOrDefaultAsync(p => p.Id == userId && !p.IsDelete);
             if (user == null) return null;
 
-            var sellerPersonalInfo = await _context.MarketPersonalInfo.AsNoTracking()
+            var profileQuery = _context.MarketPersonalInfo.AsNoTracking()
                 .Include(p => p.Market)
-                .FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete && p.MarketPersonalsInfoState != MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller);
+                .Where(p => p.UserId == userId && !p.IsDelete);
+            if (requireOwner)
+                profileQuery = profileQuery.Where(p => !p.Market.IsDelete && p.Market.UserId == userId);
+            if (!includeIncomplete)
+                profileQuery = profileQuery.Where(p => p.MarketPersonalsInfoState != MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller);
+
+            var sellerPersonalInfo = await profileQuery.FirstOrDefaultAsync();
             if (sellerPersonalInfo == null) return null;
 
             var sellerLinks = await _context.MarketLinks.Where(p => p.UserId == userId && !p.IsDelete).ToListAsync();
@@ -1094,7 +1162,7 @@ namespace Window.Application.Services.Services
             return true;
         }
 
-        public async Task<UpdateSellerPersonalInfoResul> UpdateSellerPersonalInfoFromSellerPanel(ListOfPersonalInfoViewModel info, ulong userId)
+        public async Task<UpdateSellerPersonalInfoResul> UpdateSellerPersonalInfoFromSellerPanel(ListOfPersonalInfoViewModel info, ulong userId, bool submitForReview = false)
         {
             #region Data Validations
 
@@ -1110,8 +1178,44 @@ namespace Window.Application.Services.Services
             #region Get Personal Info 
 
             await using var reviewTransaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            if (submitForReview)
+            {
+                await _context.Database.ExecuteSqlRawAsync(
+                    "SELECT 1 FROM [Market] WITH (UPDLOCK, ROWLOCK) WHERE [UserId] = {0} AND [IsDelete] = 0",
+                    new object[] { userId });
+            }
+
+            var market = await _context.Market.FirstOrDefaultAsync(m => m.UserId == userId && !m.IsDelete);
+            if (market == null) return UpdateSellerPersonalInfoResul.NotFound;
+
+            // Eligibility is derived from the owned market state before any profile row
+            // or file is written. This also covers owners without a profile row.
+            if (submitForReview)
+            {
+                // A retry after a successful submit in the same cycle is idempotent.
+                if (market.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations)
+                    return UpdateSellerPersonalInfoResul.Success;
+
+                if (market.MarketPersonalsInfoState is not (MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+                    or MarketPersonalsInfoState.Rejected))
+                    return UpdateSellerPersonalInfoResul.SubmissionNotAllowed;
+            }
+
             var sellerPersonalInfo = await _context.MarketPersonalInfo.Include(p => p.Market).FirstOrDefaultAsync(p => p.UserId == userId && !p.IsDelete && !p.Market.IsDelete && p.Market.UserId == userId);
-            if (sellerPersonalInfo == null) return UpdateSellerPersonalInfoResul.NotFound;
+            var isNewProfile = sellerPersonalInfo == null;
+
+            if (isNewProfile)
+            {
+                if (!submitForReview) return UpdateSellerPersonalInfoResul.NotFound;
+
+                sellerPersonalInfo = new MarketPersonalInfo
+                {
+                    UserId = userId,
+                    MarketId = market.Id,
+                    MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller
+                };
+                _context.MarketPersonalInfo.Add(sellerPersonalInfo);
+            }
 
             #endregion
 
@@ -1121,12 +1225,15 @@ namespace Window.Application.Services.Services
                 (info.ImageOfBusinessLicense, sellerPersonalInfo.PhotoOfBusinessLicense, name => sellerPersonalInfo.PhotoOfBusinessLicense = name),
                 (info.ImageOfNationalCode, sellerPersonalInfo.PhotoOfNationalCode, name => sellerPersonalInfo.PhotoOfNationalCode = name)
             };
+            if (isNewProfile && replacements.Any(image => image.File is null))
+                return UpdateSellerPersonalInfoResul.ImagesNotFound;
             if (replacements.Any(image => image.File != null && !image.File.IsImage()))
                 return UpdateSellerPersonalInfoResul.ImagesNotFound;
 
             #region Detect a real change and the review cycle
 
-            var hasChanges = sellerPersonalInfo.NationalCode != info.NationalCode
+            var hasChanges = isNewProfile
+                || sellerPersonalInfo.NationalCode != info.NationalCode
                 || sellerPersonalInfo.CompanyName != info.CompanyName
                 || sellerPersonalInfo.Resume != info.Resume
                 || sellerPersonalInfo.PeriodTimesOfWork != info.PeriodTimesOfWork
@@ -1137,12 +1244,8 @@ namespace Window.Application.Services.Services
                 || sellerPersonalInfo.StateId != info.StateId
                 || replacements.Any(image => image.File != null);
 
-            if (!hasChanges)
+            if (!hasChanges && !submitForReview)
                 return UpdateSellerPersonalInfoResul.Success;
-
-            var wasWaitingForReview = sellerPersonalInfo.Market.MarketPersonalsInfoState
-                == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-            var isNewReviewCycle = !wasWaitingForReview || sellerPersonalInfo.Market.ReviewCycleId is null;
 
             #endregion
 
@@ -1154,17 +1257,12 @@ namespace Window.Application.Services.Services
             sellerPersonalInfo.Resume = info.Resume;
             sellerPersonalInfo.PeriodTimesOfWork = info.PeriodTimesOfWork;
             sellerPersonalInfo.WorkAddress = info.WorkAddress;
-            sellerPersonalInfo.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
             sellerPersonalInfo.SellerType = info.SellerType;
             sellerPersonalInfo.CountryId = info.CountryId;
             sellerPersonalInfo.CityId = info.CityId;
             sellerPersonalInfo.StateId = info.StateId;
 
             #endregion
-
-            sellerPersonalInfo.Market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
-            if (isNewReviewCycle)
-                sellerPersonalInfo.Market.ReviewCycleId = Guid.NewGuid();
 
             var newImages = new List<string>();
 
@@ -1181,13 +1279,8 @@ namespace Window.Application.Services.Services
                 }
                 await _context.SaveChangesAsync();
 
-                if (isNewReviewCycle && _smsNotifications is not null
-                    && sellerPersonalInfo.Market.ReviewCycleId is Guid reviewCycle)
-                {
-                    await SellerReviewNotifier.TryEnqueueAsync(_context, _smsNotifications,
-                        sellerPersonalInfo.Market.Id, reviewCycle, sellerPersonalInfo.Market.MarketName);
-                    await _context.SaveChangesAsync();
-                }
+                await SellerReviewTransition.ApplyAsync(_context, _smsNotifications, userId, force: submitForReview);
+                await _context.SaveChangesAsync();
 
                 await reviewTransaction.CommitAsync();
             }

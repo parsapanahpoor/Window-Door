@@ -958,6 +958,400 @@ body.seller-shell {
     text-decoration: none;
 }
 
+/* ---------------------------------------------------------------------------
+   Owner store status summary (dashboard and store management)
+   --------------------------------------------------------------------------- */
+
+.seller-shell .seller-status-summary {
+    --status-ink: #4b3517;
+    --status-surface: #fff6dd;
+    --status-accent: #9a5b12;
+    padding: clamp(14px, 3vw, 22px);
+    border: 1px solid #e5c98d;
+    border-inline-start: 4px solid var(--status-accent);
+    border-radius: var(--seller-panel-radius);
+    background: linear-gradient(135deg, var(--status-surface), #fffdf8 72%);
+    box-shadow: 0 8px 22px var(--seller-shadow);
+    color: var(--status-ink);
+    overflow-wrap: anywhere;
+}
+
+.seller-shell .seller-status-summary[data-status="info"] {
+    --status-ink: #1d3c63;
+    --status-surface: #eaf1fb;
+    --status-accent: #2c5488;
+    border-color: #b8cbe2;
+}
+
+.seller-shell .seller-status-summary[data-status="error"] {
+    --status-ink: #6f1c38;
+    --status-surface: #ffe9e5;
+    --status-accent: #a32745;
+    border-color: #e6b9b3;
+}
+
+.seller-shell .seller-status-summary[data-status="success"] {
+    --status-ink: #1c4c35;
+    --status-surface: #e9f7ee;
+    --status-accent: #23704a;
+    border-color: #b8dcc6;
+}
+
+.seller-shell .seller-status-summary[data-status="inactive"] {
+    --status-ink: #414b59;
+    --status-surface: #eef0f3;
+    --status-accent: #596579;
+    border-color: #cbd1da;
+}
+
+.seller-shell .seller-status-summary[data-status="neutral"] {
+    --status-ink: #3f4652;
+    --status-surface: #f3f4f6;
+    --status-accent: #6a7280;
+    border-color: #d2d6dc;
+}
+
+.seller-shell .seller-status-summary-eyebrow {
+    display: inline-block;
+    margin-block-end: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #ffffffb8;
+    color: var(--status-ink);
+    font-size: var(--seller-text-meta);
+    font-weight: 600;
+}
+
+.seller-shell .seller-status-summary h2 {
+    margin: 0;
+    color: var(--status-ink);
+    font-size: var(--seller-text-section);
+    font-weight: 700;
+    line-height: 1.5;
+}
+
+.seller-shell .seller-status-summary-message {
+    margin-block-start: 6px;
+    color: var(--status-ink);
+    font-size: var(--seller-text-body);
+    line-height: 1.8;
+}
+
+.seller-shell .seller-status-summary-owner,
+.seller-shell .seller-status-summary-step,
+.seller-shell .seller-status-summary-date {
+    margin-block-start: 8px;
+    color: var(--status-ink);
+    font-size: var(--seller-text-small);
+}
+
+.seller-shell .seller-status-summary-note {
+    margin-block-start: 10px;
+    padding: 10px 12px;
+    border-radius: var(--seller-panel-radius-sm);
+    background: #ffffffa6;
+    border: 1px solid #00000012;
+}
+
+.seller-shell .seller-status-summary-note strong { font-weight: 700; }
+.seller-shell .seller-status-summary-note p { margin-block-start: 4px; line-height: 1.8; }
+
+.seller-shell .seller-status-summary-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    max-width: 100%;
+    margin-block-start: 12px;
+    padding: 8px 16px;
+    border-radius: var(--seller-panel-radius-sm);
+    background: var(--status-accent);
+    color: #fffdf8;
+    font-size: var(--seller-text-body);
+    font-weight: 600;
+    text-decoration: none;
+    text-align: center;
+}
+
+.seller-shell .seller-status-summary-action:is(:hover, :focus) {
+    color: #fff;
+    filter: brightness(1.08);
+}
+
+.seller-shell .seller-status-summary-action:focus-visible {
+    outline: 2px solid var(--status-ink);
+    outline-offset: 2px;
+}
+
+.seller-shell .seller-status-summary { margin-block-end: 16px; }
+.seller-shell .seller-dashboard .seller-status-summary { margin-block-end: 0; }
+
+@media (max-width: 480px) {
+    .seller-shell .seller-status-summary-action { width: 100%; }
+}
+
+/* ---------------------------------------------------------------------------
+   Required/optional fields and profile completion checklist
+   --------------------------------------------------------------------------- */
+
+.seller-shell .seller-field-requirement {
+    display: inline-block;
+    margin-inline-start: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: var(--seller-text-meta);
+    font-weight: 600;
+    line-height: 1.7;
+    vertical-align: middle;
+}
+
+.seller-shell .seller-field-requirement.is-required {
+    border: 1px solid #e3b2a7;
+    background: #ffe9e2;
+    color: #8c1938;
+}
+
+.seller-shell .seller-field-requirement.is-optional {
+    border: 1px solid #cfd6df;
+    background: #f1f4f8;
+    color: #44536a;
+}
+
+.seller-shell .seller-profile-completion {
+    margin-block-end: 16px;
+    padding: clamp(14px, 3vw, 20px);
+    border: 1px solid var(--seller-border);
+    border-radius: var(--seller-panel-radius);
+    background: var(--seller-surface);
+    box-shadow: 0 8px 22px var(--seller-shadow);
+}
+
+.seller-shell .seller-profile-completion-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+
+.seller-shell .seller-profile-completion-head h2 {
+    margin: 0;
+    color: var(--seller-ink);
+    font-size: var(--seller-text-section);
+    font-weight: 700;
+}
+
+.seller-shell .seller-profile-completion-head p {
+    margin-block-start: 4px;
+    color: var(--seller-muted);
+    font-size: var(--seller-text-small);
+}
+
+.seller-shell .seller-profile-completion-head > strong {
+    color: var(--seller-accent-dark);
+    font-size: var(--seller-text-card);
+    white-space: nowrap;
+}
+
+.seller-shell .seller-profile-completion-list {
+    display: grid;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.seller-shell .seller-profile-completion-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid #e7dfd2;
+    border-radius: var(--seller-panel-radius-sm);
+    background: #fffcf5;
+}
+
+.seller-shell .seller-profile-completion-list li > span:first-child {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.seller-shell .seller-profile-completion-list strong {
+    color: var(--seller-ink);
+    font-size: var(--seller-text-body);
+}
+
+.seller-shell .seller-profile-completion-list small {
+    color: var(--seller-muted);
+    font-size: var(--seller-text-meta);
+}
+
+.seller-shell .seller-profile-completion-list li > span:last-child {
+    flex: 0 0 auto;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: var(--seller-text-meta);
+    font-weight: 600;
+}
+
+.seller-shell .seller-profile-completion-list li[data-state="complete"] > span:last-child {
+    background: #e9f7ee;
+    color: #1c4c35;
+}
+
+.seller-shell .seller-profile-completion-list li[data-state="pending"] > span:last-child {
+    background: #fff2ce;
+    color: #68401e;
+}
+
+.seller-shell .seller-profile-completion-note {
+    margin-block-start: 12px;
+    color: var(--seller-muted);
+    font-size: var(--seller-text-small);
+    line-height: 1.8;
+}
+
+@media (max-width: 480px) {
+    .seller-shell .seller-profile-completion-list li {
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+}
+
+/* ---------------------------------------------------------------------------
+   Three-step seller profile wizard
+   --------------------------------------------------------------------------- */
+
+.seller-shell .seller-profile-wizard {
+    padding-block-end: 140px;
+}
+
+.seller-shell .seller-wizard-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-block-end: 16px;
+}
+
+.seller-shell .seller-wizard-step {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    min-height: 48px;
+    padding: 8px 12px;
+    border: 1px solid var(--seller-border);
+    border-radius: var(--seller-panel-radius-sm);
+    background: var(--seller-surface);
+    color: var(--seller-ink);
+    font-size: var(--seller-text-small);
+    font-weight: 600;
+    text-align: start;
+}
+
+.seller-shell .seller-wizard-step[aria-current="step"] {
+    border-color: var(--seller-accent);
+    background: var(--seller-accent-soft);
+    color: var(--seller-accent-dark);
+    box-shadow: inset 0 0 0 1px var(--seller-accent);
+}
+
+.seller-shell .seller-wizard-actions {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 1010;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px clamp(12px, 3vw, 24px);
+    border-block-start: 1px solid var(--seller-border);
+    background: var(--seller-glass-surface);
+    box-shadow: 0 -6px 20px var(--seller-shadow);
+    backdrop-filter: blur(10px);
+}
+
+.seller-shell .seller-wizard-actions button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 14px;
+    border-radius: var(--seller-panel-radius-sm);
+    font-size: var(--seller-text-body);
+    font-weight: 600;
+}
+
+.seller-shell .seller-wizard-secondary {
+    border: 1px solid var(--seller-border);
+    background: var(--seller-surface);
+    color: var(--seller-ink);
+}
+
+.seller-shell .seller-wizard-primary {
+    border: 1px solid transparent;
+    background: linear-gradient(135deg, #2c5488, #1d3a63);
+    color: #fffdf6;
+}
+
+.seller-shell .seller-wizard-note {
+    flex: 1 1 100%;
+    padding: 8px 4px;
+    color: var(--seller-muted);
+    font-size: var(--seller-text-small);
+    line-height: 1.7;
+}
+
+.seller-shell .seller-profile-form-actions {
+    display: grid;
+    gap: 6px;
+    margin-block-start: 18px;
+}
+
+.seller-shell .seller-profile-form-actions small {
+    color: var(--seller-muted);
+    font-size: var(--seller-text-small);
+}
+
+.seller-shell .seller-wizard-actions button:is(:hover, :focus) {
+    filter: brightness(1.05);
+}
+
+.seller-shell .seller-wizard-actions button:focus-visible {
+    outline: 2px solid var(--seller-accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+    .seller-shell .seller-wizard-actions {
+        bottom: var(--seller-navigation-height, 62px);
+    }
+}
+
+@media (max-width: 480px) {
+    .seller-shell .seller-profile-wizard {
+        padding-block-end: 180px;
+    }
+
+    .seller-shell .seller-wizard-steps {
+        grid-template-columns: 1fr;
+    }
+
+    .seller-shell .seller-wizard-actions {
+        padding: 8px 12px;
+    }
+
+    .seller-shell .seller-wizard-actions button {
+        flex: 1 1 45%;
+    }
+
+    .seller-shell .seller-wizard-primary {
+        flex-basis: 100%;
+    }
+}
+
 .seller-shell .profile-container {
     overflow: hidden;
     border: 1px solid var(--seller-border);

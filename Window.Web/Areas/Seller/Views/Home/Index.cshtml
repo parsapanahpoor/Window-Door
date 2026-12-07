@@ -1,4 +1,5 @@
 @inject IStringLocalizer<SellerDashboardText> DashboardText
+@using Window.Domain.ViewModels.Seller.PersonalInfo
 
 @{
 ViewData["Title"] = DashboardText["Seller dashboard"];
@@ -7,6 +8,11 @@ ViewData["SellerDashboard"] = true;
 
 @section Styles {
 <link rel="stylesheet" href="~/css/seller-dashboard.css" asp-append-version="true" />
+}
+
+@if (ViewData["SellerStatusSummary"] is SellerStatusSummary statusSummary && statusSummary.IsOwner)
+{
+    <partial name="_SellerStatusSummary" model="statusSummary" />
 }
 
 @if (ViewData["SellerAccountState"] as string == "ActiveSellerAccount")

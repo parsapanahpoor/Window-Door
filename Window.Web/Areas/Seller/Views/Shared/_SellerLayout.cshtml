@@ -14,7 +14,9 @@
         ? dashboardState as string
         : await Sellers.GetSellersInfosState(sellerId);
     var isMaster = await Sellers.IsSellerMaster(sellerId);
-    var panel = SellerPanel.Create(seller, state, isMaster, TempData, ViewData["StoreProfileProgress"] as StoreProfileProgress);
+    var statusSummary = ViewData["SellerStatusSummary"] as SellerStatusSummary;
+    var panel = SellerPanel.Create(seller, state, isMaster, TempData,
+        ViewData["StoreProfileProgress"] as StoreProfileProgress, statusSummary);
 }
 <!DOCTYPE html>
 <html lang="@culture.CultureKey" dir="@culture.Direction">

@@ -29,6 +29,8 @@ namespace Window.Application.Services.Interfaces
 
         Task<StoreProfileProgress?> GetStoreProfileProgressAsync(ulong userId, ulong marketId);
 
+        Task<SellerStatusSummary?> GetSellerStatusSummaryAsync(ulong userId);
+
         Task<int?> GetMarketAccountChargeTariff(ulong userId);
 
         Task<bool> HasMarketStateForPayAccountCharge(ulong userId);
@@ -67,6 +69,8 @@ namespace Window.Application.Services.Interfaces
 
         Task<ListOfPersonalInfoViewModel> FillListOfPersonalInfoViewModel(ulong userId);
 
+        Task<ListOfPersonalInfoViewModel> FillOwnerPersonalInfoViewModel(ulong userId);
+
         //Check That Is Exist Any Market By This Seller Id
         Task<bool> CheckThatIsExistAnyMarketByThisSellerId(ulong sellerId);
 
@@ -74,7 +78,7 @@ namespace Window.Application.Services.Interfaces
 
         Task<bool> AddSellerWorkSampleInModal(AddSellerWorkSampleViewModel workSample);
 
-        Task<UpdateSellerPersonalInfoResul> UpdateSellerPersonalInfoFromSellerPanel(ListOfPersonalInfoViewModel info, ulong userId);
+        Task<UpdateSellerPersonalInfoResul> UpdateSellerPersonalInfoFromSellerPanel(ListOfPersonalInfoViewModel info, ulong userId, bool submitForReview = false);
 
         Task<ListOfSellersInfoViewModel> FilterPersonalInfo(ListOfSellersInfoViewModel filter);
 

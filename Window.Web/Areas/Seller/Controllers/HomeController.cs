@@ -47,7 +47,10 @@ namespace Window.Web.Areas.Seller.Controllers
             #endregion
 
             if (market.UserId == userId)
+            {
                 ViewData["StoreProfileProgress"] = await _sellerService.GetStoreProfileProgressAsync(userId, market.Id);
+                ViewData["SellerStatusSummary"] = await _sellerService.GetSellerStatusSummaryAsync(userId);
+            }
 
             #region Check User Charge
 

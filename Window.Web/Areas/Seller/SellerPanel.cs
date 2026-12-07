@@ -51,35 +51,44 @@ public sealed record SellerPanel(User User, IReadOnlyList<SellerNotice> Notices,
         _ => new("Store profile incomplete", "Store status short incomplete", "correction", "fa-circle-o")
     };
 
+    private static SellerStoreStatus InactiveBadge
+        => new("Store account inactive", "Store status short inactive", "inactive", "fa-pause-circle");
+
+    private static SellerStoreStatus SavedProfileBadge
+        => new("Store information saved", "Store status short saved", "review", "fa-check");
+
     public static SellerPanel Create(User user, string? state, bool isMaster, ITempDataDictionary tempData,
-        StoreProfileProgress? storeProgress = null)
+        StoreProfileProgress? storeProgress = null, SellerStatusSummary? statusSummary = null)
     {
         var profile = new SellerLink("Account", "EditProfile", "Edit profile", "fa-user");
         var store = new SellerLink("SellerPersonalInfo", "PageOfManageSellerInformation", "Store information", "fa-cog");
         var notices = new List<SellerNotice>();
-        var accountNotice = state switch
+        var accountNotice = !isMaster ? null : state switch
         {
             "NewUser" => new SellerNotice(SellerNoticeLevel.Warning, "Complete store information",
                 "Complete your store information to activate seller tools.", Action: isMaster ? store : null),
             "WatingForConfirmInformations" => new SellerNotice(SellerNoticeLevel.Info, "Store information under review",
                 "Support is reviewing your submitted information."),
-            "WaitingForPyedFromSeller" or "AcceptedPersonalInformation" => new SellerNotice(SellerNoticeLevel.Warning,
-                "Seller fee pending", "Pay the seller fee to activate your account."),
+            "WaitingForPyedFromSeller" or "AcceptedPersonalInformation" => new SellerNotice(SellerNoticeLevel.Info,
+                "Store information verified", "See the store status for the next step."),
             "Rejected" => new SellerNotice(SellerNoticeLevel.Error, "Store information needs correction",
                 "Support could not approve your information. Review your store details.", Action: isMaster ? store : null),
-            "DisAcctiveSellerAccount" => new SellerNotice(SellerNoticeLevel.Error, "Seller balance expired",
-                "Recharge your account to resume using seller tools."),
+            "DisAcctiveSellerAccount" => new SellerNotice(SellerNoticeLevel.Error, "Store inactive",
+                "See the store status for the next step.", Action: isMaster ? store : null),
             _ => null
         };
         if (isMaster && storeProgress is { Percent: < 100 })
         {
-            var nextAction = !storeProgress.HasProfile ? "AddPersonalInfo"
-                : storeProgress.State != MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller ? "ListOfPersonalInfo"
-                : !storeProgress.HasLinks ? "AddSellerPersonalLinks" : "AddSellerWorkSampleTitle";
-            notices.Add(new(SellerNoticeLevel.Warning, "Finish your store profile",
-                "Complete the remaining steps to finish your store profile.",
-                Action: new("SellerPersonalInfo", nextAction, "Continue store setup", "fa-arrow-circle-left"),
-                Progress: storeProgress));
+            var notice = !storeProgress.HasProfile
+                ? new SellerNotice(SellerNoticeLevel.Warning, "Complete store information",
+                    "Complete your store information to activate seller tools.",
+                    Action: new("SellerPersonalInfo", "AddPersonalInfo", "Continue store setup", "fa-arrow-circle-left"),
+                    Progress: storeProgress)
+                : new SellerNotice(SellerNoticeLevel.Info, "Optional profile sections",
+                    "Required store information is saved. Links and work samples are optional parts of your profile.",
+                    Action: new("SellerPersonalInfo", "ListOfPersonalInfo", "View and edit information", "fa-arrow-circle-left"),
+                    Progress: storeProgress);
+            notices.Add(notice);
         }
         if (accountNotice != null && (state != "NewUser" || !notices.Any(notice => notice.Progress != null)))
             notices.Add(accountNotice);
@@ -135,9 +144,16 @@ public sealed record SellerPanel(User User, IReadOnlyList<SellerNotice> Notices,
             "DisAcctiveSellerAccount" => MarketPersonalsInfoState.DisAcctiveMarketAccount,
             _ => (MarketPersonalsInfoState?)null
         });
-        var storeStatus = isMaster
-            ? ApprovalBadge(approvalState, storeProgress?.CompletedSteps == StoreProfileProgress.TotalSteps)
-            : null;
+        SellerStoreStatus? storeStatus = null;
+        if (isMaster)
+        {
+            storeStatus = statusSummary switch
+            {
+                { IsOwner: true, Kind: SellerStatusKind.Inactive } => InactiveBadge,
+                { IsOwner: true, Kind: SellerStatusKind.Incomplete } => SavedProfileBadge,
+                _ => ApprovalBadge(approvalState, storeProgress?.CompletedSteps == StoreProfileProgress.TotalSteps)
+            };
+        }
 
         return new(user, notices.OrderBy(notice => notice.Level).ToArray(), links, storeStatus, operationNotices);
     }

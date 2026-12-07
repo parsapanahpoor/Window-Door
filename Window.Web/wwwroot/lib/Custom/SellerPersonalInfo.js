@@ -15,11 +15,33 @@ function LoadAddPersonalLinkModalBody() {
     });
 }
 
+function RefreshWizardSection(step) {
+    if (!document.querySelector(".seller-profile-wizard")) {
+        location.reload();
+        return;
+    }
+
+    fetch(location.href, { headers: { "X-Requested-With": "XMLHttpRequest" } })
+        .then(response => {
+            if (!response.ok) throw new Error("Refresh failed");
+            return response.text();
+        })
+        .then(html => {
+            const parsed = new DOMParser().parseFromString(html, "text/html");
+            const replacement = parsed.querySelector(`[data-wizard-step="${step}"]`);
+            const target = document.querySelector(`[data-wizard-step="${step}"]`);
+            if (!replacement || !target) throw new Error("Section not found");
+            target.replaceWith(replacement);
+            window.sellerWizard?.setStep(window.sellerWizard.currentStep);
+        })
+        .catch(() => location.reload());
+}
+
 function PersonalLinkFormSubmited(response) {
     if (response.status === "Success") {
         $("#NormalModal").modal("hide");
         ShowMessage("اعلان", "عملیات با موفقیت انجام شده است", "success");
-        location.reload();
+        RefreshWizardSection("links");
     } else {
         ShowMessage("اعلان", "عملیات با شکست مواجه شد", "error");
     }
@@ -103,7 +125,7 @@ function PersonalWorkSampleFormSubmited(response) {
     if (response.status === "Success") {
         $("#NormalModal").modal("hide");
         ShowMessage("اعلان", "نمونه‌کار با موفقیت ثبت شد.", "success");
-        location.reload();
+        RefreshWizardSection("samples");
     } else {
         ShowMessage("خطا", "ثبت نمونه‌کار انجام نشد. عنوان و تصویر را بررسی کنید.", "error");
     }

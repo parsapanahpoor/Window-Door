@@ -1,4 +1,4 @@
-﻿@model Window.Domain.ViewModels.Seller.PersonalInfo.InformationOfSellerStateViewModel
+﻿@using Window.Domain.ViewModels.Seller.PersonalInfo
 @using Window.Domain.Enums
 @using Window.Application.StaticTools
 @using Window.Domain.ViewModels.Common
@@ -8,7 +8,7 @@
 @using Microsoft.AspNetCore.Mvc.Localization
 
 @{
-    ViewData["Title"] = " میدیریت اطلاعات فروشگاه";
+    ViewData["Title"] = "مدیریت اطلاعات فروشگاه";
 }
 
 @section Scripts
@@ -23,61 +23,54 @@
 </li>
 }
 <div class="row">
-
-    @if (Context.Request.Query["welcome"] == "1")
-    {
-        <div class="col-lg-12 col-sm-12 col-xs-12">
-            <div class="well bordered-left bordered-themeprimary">
-                <p><strong>برای فعال‌شدن فروشگاه، اطلاعات و مدارک موردنیاز را تکمیل کنید.</strong></p>
-                <p>تأیید شماره موبایل فقط ورود شما را فعال کرده است؛ فروشگاه پس از تکمیل اطلاعات و بررسی پشتیبانی فعال می‌شود.</p>
-            </div>
-        </div>
-    }
-
-    @if (!string.IsNullOrEmpty(Model.RejectNote) && Model.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.Rejected)
-    {
-        <div class="col-lg-12 col-sm-12 col-xs-12">
-            <div class="widget">
-                <div class="widget-header bg-red">
-                    <span class="widget-caption">پیام پشتیبانی </span>
-                    <div class="widget-buttons">
-                        <a href="#" data-toggle="config">
-                            <i class="fa fa-cog"></i>
-                        </a>
-                        <a href="#" data-toggle="maximize">
-                            <i class="fa fa-expand"></i>
-                        </a>
-                        <a href="#" data-toggle="collapse">
-                            <i class="fa fa-minus"></i>
-                        </a>
-                        <a href="#" data-toggle="dispose">
-                            <i class="fa fa-times"></i>
-                        </a>
-                    </div><!--Widget Buttons-->
-            </div><!--Widget Header-->
-            <div class="widget-body bg-red">
-                    <p> @Model.RejectNote </p>
-                </div><!--Widget Body-->
-        </div><!--Widget-->
-    </div>
-    }
-
-</div>
-
-<div class="row">
     <div class="col-lg-12 col-sm-12 col-xs-12">
 
-        <div class="row">
-            <div class="col-lg-12 col-sm-12 col-xs-12">
-                <div class="well bordered-left bordered-themeprimary">
-                    <p> <strong> برای نمایش اطلاعات شما در سایت می توانید اطلاعات خود را پر کنید و بعد از تایید پشتیبانی حساب کاربری خود را شارژ نمایید  </strong> </p>
-                    <p> در قسمت اطلاعات فروشنده می توانید اطلاعاتی اعم از کد ملی و نام شرکت و ... را تکمیل بفرمایید  </p>
-                    <p> در قسمت شارژ حساب کاربری می توانید حساب کاربری خود را به مدت 1 ماه شارژ نمایید .  </p>
-                </div>
+        @if (ViewData["IsStoreOwner"] is not true)
+        {
+            <div class="seller-empty" role="status">
+                <strong>این بخش مخصوص مالک فروشگاه است.</strong>
+                <p>اطلاعات و اقدام‌های فروشگاه فقط برای مالک نمایش داده می‌شود.</p>
             </div>
-        </div>
+        }
+        else
+        {
+            if (ViewData["SellerStatusSummary"] is SellerStatusSummary statusSummary && statusSummary.IsOwner)
+            {
+                <partial name="_SellerStatusSummary" model="statusSummary" />
+            }
 
-        <div class="row">
+            if (ViewData["StoreProfileProgress"] is StoreProfileProgress profileProgress)
+            {
+                <section class="seller-profile-completion" aria-labelledby="seller-profile-completion-title">
+                    <div class="seller-profile-completion-head">
+                        <div>
+                            <h2 id="seller-profile-completion-title">وضعیت تکمیل پرونده</h2>
+                            <p>این بخش بر اساس دادهٔ ذخیره‌شده نمایش داده می‌شود.</p>
+                        </div>
+                        <strong>@profileProgress.Percent٪ تکمیل پروفایل</strong>
+                    </div>
+                    <ul class="seller-profile-completion-list">
+                        <li data-state="@(profileProgress.HasProfile ? "complete" : "pending")">
+                            <span><strong>اطلاعات و مدارک</strong><small>الزامی برای ذخیرهٔ فرم</small></span>
+                            <span>@(profileProgress.HasProfile ? "ذخیره شده" : "باقی‌مانده")</span>
+                        </li>
+                        <li data-state="@(profileProgress.HasLinks ? "complete" : "pending")">
+                            <span><strong>لینک‌های ارتباطی</strong><small>بخش اختیاری پروفایل</small></span>
+                            <span>@(profileProgress.HasLinks ? "ثبت شده" : "ثبت نشده")</span>
+                        </li>
+                        <li data-state="@(profileProgress.HasWorkSample ? "complete" : "pending")">
+                            <span><strong>نمونه‌کارها</strong><small>بخش اختیاری پروفایل</small></span>
+                            <span>@(profileProgress.HasWorkSample ? "ثبت شده" : "ثبت نشده")</span>
+                        </li>
+                    </ul>
+                    <p class="seller-profile-completion-note">
+                        درصد تکمیل پروفایل شامل بخش‌های اختیاری است و معیار تأیید یا آمادگی ارسال پرونده نیست.
+                        وضعیت بررسی پشتیبانی جدا از این درصد، در کارت وضعیت بالا نمایش داده می‌شود.
+                    </p>
+                </section>
+            }
+
+            <div class="row">
 
                 <div class="col-lg-6 col-sm-6 col-xs-12">
                     <div class="databox databox-lg radius-bordered databox-shadowed databox-graded">
@@ -93,7 +86,14 @@
                             <span class="databox-number green">اطلاعات فروشنده  </span>
                             <div class="databox-text darkgray">شامل کدملی فروشنده و نام فروشگاه و ...  </div>
                             <div class="databox-stat bg-green radius-bordered">
-                                <a style="color:white;" asp-action="ManagePersonalInfoLink" asp-area="Seller" asp-controller="SellerPersonalInfo" class="stat-text">ویرایش</a>
+                                @if (ViewData["StoreProfileProgress"] is StoreProfileProgress ownerProgress && ownerProgress.HasProfile)
+                                {
+                                    <a style="color:white;" asp-action="ListOfPersonalInfo" asp-area="Seller" asp-controller="SellerPersonalInfo" class="stat-text">مشاهده و ویرایش اطلاعات</a>
+                                }
+                                else
+                                {
+                                    <a style="color:white;" asp-action="ManagePersonalInfoLink" asp-area="Seller" asp-controller="SellerPersonalInfo" class="stat-text">تکمیل اطلاعات</a>
+                                }
                             </div>
                         </div>
                     </div>
@@ -163,7 +163,8 @@
                 </div>
             </div>
 
-        </div>
+            </div>
+        }
 
     </div>
 </div>
