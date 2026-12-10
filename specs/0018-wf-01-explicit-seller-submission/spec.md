@@ -103,3 +103,6 @@ The reviewed UX-02 commit `3ceecefb309e58a66fc287e11728236e6b12c0e1` was not mer
 - Full `SmsLoginChecks` HTTP/browser phase was not run; the DB-only mode was used.
 - Spec numbering collision from concurrent work remains: `0019-seller-status-next-step` and `0015-brand-types-and-role-removal` coexist. Resolve numbering before merge.
 - Active-store re-review policy remains for WF-04.
+
+## Existing profile save confirmation
+Where ordinary save is available, expose it on every wizard step. Cancel sends no POST. Confirm uses the existing profile form and ordinary-save intent. Links and samples retain their own actions. Verify all three steps and the confirmed POST with SellerDashboardChecks.

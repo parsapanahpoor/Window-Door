@@ -1,4 +1,4 @@
-﻿@using Window.Application.StticTools
+@using Window.Application.StticTools
 @using Window.Domain.Entities.Market
 @using Window.Domain.ViewModels.Common
 @model Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
@@ -312,11 +312,35 @@
                 }
                 else if (!isInitialProfile)
                 {
-                    <button type="submit" form="seller-profile-form" class="seller-wizard-primary seller-profile-save" data-wizard-save>ذخیرهٔ تغییرات</button>
+                    <button type="button" class="seller-wizard-primary seller-profile-save" data-wizard-save>ذخیرهٔ تغییرات</button>
                 }
             </div>
         </div>
     </div>
+
+    @if (!canSubmitForReview && !isInitialProfile)
+    {
+        <div class="modal fade" id="sellerSaveChangesModal" tabindex="-1" role="dialog"
+             aria-labelledby="sellerSaveChangesTitle">
+            <div class="modal-dialog" role="document">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <button type="button" class="close" data-dismiss="modal" aria-label="بستن">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+                        <h4 class="modal-title" id="sellerSaveChangesTitle">ذخیرهٔ تغییرات</h4>
+                    </div>
+                    <div class="modal-body">
+                        <p>آیا می‌خواهی تغییرات اطلاعات و مدارک فروشگاه را ذخیره کنی؟</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-default" data-dismiss="modal">انصراف</button>
+                        <button type="button" class="btn btn-primary" id="sellerSaveChangesConfirm">تأیید و ذخیره</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
 
     <div class="modal fade" id="sellerSubmitReviewModal" tabindex="-1" role="dialog"
          aria-labelledby="sellerSubmitReviewTitle">

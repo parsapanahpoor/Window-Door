@@ -1,4 +1,4 @@
-﻿@using Window.Domain.ViewModels.Admin.PersonalInfo
+@using Window.Domain.ViewModels.Admin.PersonalInfo
 @using Window.Application.Convertors
 @using Window.Application.Extensions
 @model ListOfSellersInfoViewModel
@@ -67,13 +67,15 @@
     <li class="active">@ViewData["Title"]</li>
 }
 
-    <div class="container-fluid">
+    @section Styles { <link rel="stylesheet" href="~/css/admin-seller-review.css" asp-append-version="true" /> }
+<header class="sr-heading" dir="rtl"><h1>فروشندگان</h1><p>پرونده‌ها، وضعیت بررسی و پرداخت ماه اول</p></header>
+<div class="container-fluid sr-list" dir="rtl">
 
         <div class="row">
-            <div class="col-lg-3 col-sm-12">
+            <div class="col-xs-12">
                 <div class="widget">
                     <div class="widget-header bordered-bottom bordered-green">
-                        <span class="widget-caption"> لیست اطلاعات شخصی  </span>
+                        <span class="widget-caption"> فیلترهای پرونده  </span>
                     </div>
                     <div class="widget-body">
                         <div>
@@ -81,7 +83,29 @@
                                 <input type="hidden" asp-for="Page" />
 
 
-                                <div class="form-group">
+                                <div class="sr-filters"><div class="form-group">
+                                <label asp-for="MarketName">نام فروشگاه</label>
+                                <input asp-for="MarketName" class="form-control" />
+                            </div><div class="form-group">
+                                <label asp-for="MarketPersonalsInfoState"> وضعیت </label>
+                                <select asp-for="MarketPersonalsInfoState" class="form-control">
+                                    <option value="">همه وضعیت‌ها</option>
+                                    <option value="2">در انتظار بررسی</option>
+                                    <option value="6">پرونده ناقص</option>
+                                    <option value="1">نیازمند اصلاح</option>
+                                    <option value="3">تأیید شده، منتظر پرداخت</option>
+                                    <option value="4">فعال</option>
+                                    <option value="5">غیرفعال</option>
+                                </select>
+                            </div><div class="form-group">
+                                <label asp-for="PaymentStatus">پرداخت ماه اول</label>
+                                <select asp-for="PaymentStatus" class="form-control">
+                                    <option value="">همه</option>
+                                    <option value="paid">پرداخت شده</option>
+                                    <option value="unpaid">پرداخت نشده</option>
+                                    <option value="free">رایگان</option>
+                                </select>
+                            </div><button type="submit" class="btn sr-primary" onclick="this.form.elements.Page.value=1">اعمال فیلتر</button></div><details class="sr-extra"><summary>فیلترهای بیشتر</summary><div class="sr-extra-grid"><div class="form-group">
                                     <label asp-for="CountryId"></label>
                                     <select class="form-control" asp-for="CountryId">
                                         <option value=""> لطفا یک کشور را انتخاب کنید </option>
@@ -159,10 +183,13 @@
                                 <input type="text" class="form-control" asp-for="Mobile">
                             </div>
 
+
+
+
                             <div class="form-group">
-                                <label asp-for="MarketPersonalsInfoState"> وضعیت </label>
-                                <select asp-for="MarketPersonalsInfoState" class="form-control" asp-items="Html.GetEnumSelectList(typeof(Window.Domain.Entities.Market.MarketPersonalsInfoState))">
-                                    <option value=" ">همه</option>
+                                <label asp-for="SellerType">نوع فروشنده</label>
+                                <select asp-for="SellerType" class="form-control" asp-items="Html.GetEnumSelectList<Window.Domain.Enums.SellerType.SellerType>()">
+                                    <option value="">همه</option>
                                 </select>
                             </div>
 
@@ -189,31 +216,17 @@
                                     </select>
                                 </div>
                             </div>
-                            <div class="row">
-                                <div class="col-md-12 flex-style">
-                                    <button type="submit" class="btn btn-labeled w-100 btn-palegreen">
-                                        <i class="btn-label glyphicon glyphicon-filter"></i>فیلتر
-                                    </button>
-
-                                    @if (Context.Request.QueryString.HasValue)
-                                    {
-                                        <a asp-action="ListOfSellersPersonalInfos" asp-controller="SellerPersonalInfo" asp-area="Admin" class="btn btn-labeled w-100 btn-darkorange mr-10px">
-                                            <i class="btn-label glyphicon glyphicon-remove"></i>حذف فیلتر
-                                        </a>
-                                    }
-                                </div>
-                            </div>
-                        </form>
+                            </div></details><a asp-action="ListOfSellersPersonalInfos">حذف فیلترها</a></form>
                     </div>
                 </div>
             </div>
         </div>
 
-        <div class="col-lg-9 col-sm-12">
+        <div class="col-xs-12">
             <div class="well with-header with-footer table-responsive">
                 <div class="header bordered-azure">
                     <div class="flex-style">
-                        <span>لیست اطلاعات </span>
+                        <span>فهرست پرونده‌ها </span>
                         <span>@Model.GetShownEntitiesPagesTitle()</span>
                         -
                         <span>تعداد کل : @Model.AllEntitiesCount</span>
@@ -222,92 +235,64 @@
 
                 @if (Model.Entities != null && Model.Entities.Any())
                 {
-                    <table class="table table-hover table-bordered tc vm">
-                        <thead class="tc vm">
-                            <tr class="tc vm">
-                                <th class="tc vm">
-                                    عکس پروفایل
-                                </th>
-                                <th class="tc vm">
-                                    نام شرکت
-                                </th>
-                                <th class="tc vm">
-                                    اطلاعات شخصی
-                                </th>
-                                <th class="tc vm">
-                                    وضعیت
-                                </th>
-                                <th class="tc vm">
-                                    امکانات
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody class="tc vm">
-                            @foreach (var seller in Model.Entities)
-                            {
-                                <tr class="tc vm">
-                                    <td class="vm">
-                                        <div class="flex-style-center">
-                                            <img src="@seller.User.GetUserAvatar()" class="avatar-style" />
-                                            <div class="mr-10px">
-                                                <span> @seller.User.Username </span>
-                                                <hr class="margin-7" />
-                                                <span>تاریخ ثبت نام  : @seller.User.CreateDate.ToShamsi()</span>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td class="tc vm">
-                                        <p> @seller.Market.MarketName</p>
-                                    </td>
-                                    <td class="tc vm">
-                                        @if (!string.IsNullOrEmpty(seller.User.Mobile))
-                                        {
-                                            <hr class="margin-7" />
-                                            <p>موبایل : @seller.User.Mobile</p>
-                                        }
-                                    </td>
-                                    <td class="tc vm">
-                                        <p class="flex-style-center">
-                                            @if (seller.Market.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller)
-                                            {
-                                                <span class="mr-8px label label-orange">تکمیل نشده </span>
-                                            }
-                                            @if (seller.Market.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations)
-                                            {
-                                                <span class="mr-8px label label-orange">درانتظار برسی </span>
-                                            }
-                                            @if (seller.Market.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForPyedFromSeller)
-                                            {
-                                                <span class="mr-8px label label-orange">در انتظار پرداخت  </span>
-                                            }
-                                            @if (seller.Market.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.AcceptedPersonalInformation)
-                                            {
-                                                <span class="mr-8px label label-info"> اطلاعات تایید شده   </span>
-                                            }
-                                            @if (seller.Market.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount)
-                                            {
-                                                <span class="mr-8px label label-success">فعال و تایید شده   </span>
-                                            }
-                                            @if (seller.Market.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.DisAcctiveMarketAccount)
-                                            {
-                                                <span class="mr-8px label label-success">غیر فعال   </span>
-                                            }
-                                            @if (seller.Market.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.Rejected)
-                                            {
-                                                <span class="mr-8px label label-success">رد شده </span>
-                                            }
-
-                                        </p>
-                                    </td>
-                                    <td class="tc vm">
-                                        <a asp-action="SellerPersonalInfoDetail" asp-controller="SellerPersonalInfo" asp-area="Admin" asp-route-id="@seller.Market.Id" class="btn btn-azure btn-circle btn-xs"><i class="glyphicon glyphicon-eye-open"></i></a>
-                                        <a asp-action="LoginWithUser" asp-controller="SellerPersonalInfo" asp-area="Admin" asp-route-userId="@seller.User.Id" class="btn btn-warning btn-circle btn-xs"><i class="glyphicon glyphicon-log-in"></i></a>
-                                    </td>
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th scope="col">فروشگاه و مالک</th>
+                                    <th scope="col">وضعیت پرونده</th>
+                                    <th scope="col">شارژ ماه اول</th>
+                                    <th scope="col">آخرین ارسال پرونده</th>
+                                    <th scope="col">اقدامات</th>
                                 </tr>
-                            }
-                        </tbody>
-                    </table>
-
+                            </thead>
+                            <tbody>
+                                @foreach (var seller in Model.Entities)
+                                {
+                                    var store = seller.Market;
+                                    var (label, color) = store.MarketPersonalsInfoState.ToString() switch
+                                    {
+                                        "WaitingForCompleteInfoFromSeller" => ("پرونده ناقص", "label-default"),
+                                        "WaitingForConfirmPersonalInformations" => ("در انتظار بررسی", "label-warning"),
+                                        "WaitingForPyedFromSeller" or "AcceptedPersonalInformation" => ("تأیید شده، منتظر پرداخت", "label-info"),
+                                        "ActiveMarketAccount" => ("فعال", "label-success"),
+                                        "DisAcctiveMarketAccount" => ("غیرفعال", "label-default"),
+                                        "Rejected" => ("نیازمند اصلاح", "label-danger"),
+                                        _ => ("نامشخص", "label-default")
+                                    };
+                                    <tr>
+                                        <td>
+                                            <img src="@seller.User.GetUserAvatar()" class="avatar-style" alt="تصویر پروفایل" loading="lazy" />
+                                            <strong>@store.MarketName</strong>
+                                            <div>@seller.User.Username</div>
+                                            @if (!string.IsNullOrWhiteSpace(seller.User.Mobile))
+                                            {
+                                                <small dir="ltr">@seller.User.Mobile</small>
+                                            }
+                                        </td>
+                                        <td><span class="label @color">@label</span></td>
+                                        <td>
+                                            @(store.FirstMonthPaymentReference is not null ? "پرداخت‌شده"
+                                                : store.FirstMonthTariff == 0 ? "رایگان"
+                                                : store.FirstMonthTariff > 0 ? "پرداخت‌نشده" : "—")
+                                        </td>
+                                        <td>@(store.ReviewSubmittedAtUtc is DateTime date ? date.ToShamsi() : "—")</td>
+                                        <td>
+                                            @if (seller.HasProfile)
+                                            {
+                                                <a asp-action="SellerPersonalInfoDetail" asp-route-id="@store.Id" class="btn sr-secondary">مشاهدهٔ پرونده</a>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">پرونده هنوز ثبت نشده</span>
+                                            }
+                                            <a asp-action="LoginWithUser" asp-route-userId="@seller.User.Id" class="btn btn-warning btn-sm" aria-label="ورود با حساب فروشنده" title="ورود با حساب فروشنده"><i class="glyphicon glyphicon-log-in" aria-hidden="true"></i></a>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
                     <div class="footer tc margin-top-5">
 
                         <partial name="_AdminPaging" model="@Model.GetCurrentPaging()" />

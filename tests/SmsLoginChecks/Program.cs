@@ -1955,6 +1955,115 @@ try
             }
 
             Console.WriteLine("PASS: first explicit submission creates the profile without optional sections.");
+            await using (var decisionDb = new WindowDbContext(options))
+            {
+                var decision = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.AcceptedPersonalInformation,
+                    ActivationTariff = 0
+                };
+                var service = new SellerService(decisionDb, null!, null!, sender);
+                Check(await service.ChangeMarketStateFromAdminPanel(decision, initialMarket.Id), "Zero-tariff approval succeeds");
+                Check(!await service.ChangeMarketStateFromAdminPanel(decision, initialMarket.Id), "Repeated approval does not revert activation");
+            }
+            await using (var activatedDb = new WindowDbContext(options))
+            {
+                var period = await activatedDb.MarketChargeInfo.SingleAsync(item => !item.IsDelete && item.MarketId == initialMarket.Id);
+                var activeState = Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount;
+                Check(period.Price == 0 && period.CurrentAccountCharge && period.EndDate == period.StartDate.AddDays(30),
+                    "Zero-tariff approval creates exactly one active 30-day period");
+                Check(await activatedDb.Market.AnyAsync(item => item.Id == initialMarket.Id && item.MarketPersonalsInfoState == activeState)
+                    && await activatedDb.MarketPersonalInfo.AnyAsync(item => item.MarketId == initialMarket.Id && item.MarketPersonalsInfoState == activeState),
+                    "Market and profile are both activated");
+            }
+            Console.WriteLine("PASS: zero-tariff approval activates once and creates one free period.");
+            foreach (var payBeforeApproval in new[] { true, false })
+            {
+                var paymentOwner = CreateUser(payBeforeApproval ? "09100001951" : "09100001952", legacyPassword, confirmed: true);
+                await using var scenarioDb = new WindowDbContext(options);
+                scenarioDb.Users.Add(paymentOwner);
+                await scenarioDb.SaveChangesAsync();
+                var paymentMarket = new Window.Domain.Entities.Market.Market
+                {
+                    UserId = paymentOwner.Id,
+                    MarketName = "First-month payment fixture",
+                    FirstMonthTariff = 120000,
+                    ReviewCycleId = Guid.NewGuid(),
+                    ReviewSubmittedAtUtc = DateTime.UtcNow,
+                    MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                };
+                scenarioDb.Market.Add(paymentMarket);
+                await scenarioDb.SaveChangesAsync();
+                var profile = new Window.Domain.Entities.Market.MarketPersonalInfo
+                {
+                    MarketId = paymentMarket.Id, UserId = paymentOwner.Id, MarketPersonalsInfoState = paymentMarket.MarketPersonalsInfoState,
+                    CompanyName = "Fixture", PhotoOfBusinessLicense = "license.png", PhotoOfNationalCode = "id.png",
+                    CompanyLogo = "logo.png", Resume = "Fixture", WorkAddress = "Fixture", PeriodTimesOfWork = "Fixture"
+                };
+                scenarioDb.MarketPersonalInfo.Add(profile);
+                await scenarioDb.SaveChangesAsync();
+
+                using var handler = new OfflineFirstMonthGateway(payBeforeApproval ? 120000 : 150000);
+                using var gateway = new HttpClient(handler);
+                var payment = new SellerFirstMonthPayment(scenarioDb, gateway);
+                var review = new SellerService(scenarioDb, null!, null!, sender);
+                var approval = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                {
+                    MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.AcceptedPersonalInformation,
+                    RequirePendingReview = true, ExpectedReviewCycle = paymentMarket.ReviewCycleId, ActivationTariff = 150000
+                };
+                if (!payBeforeApproval)
+                {
+                    Check(await review.ChangeMarketStateFromAdminPanel(approval, paymentMarket.Id), "Unpaid approval accepts the seller-specific amount");
+                    Check(SellerFirstMonth.IsApproved(paymentMarket) && paymentMarket.FirstMonthTariff == 150000,
+                        "Unpaid paymentOwner stays approved and awaiting the adjusted first-month tariff");
+                }
+
+                Check((await payment.BeginAsync(paymentOwner.Id, default))?.EndsWith(OfflineFirstMonthGateway.Authority) == true,
+                    "Payment start uses the persisted store tariff");
+                Check(await payment.BeginAsync(paymentOwner.Id, default) is not null && handler.Requests == 1,
+                    "Repeated start reuses the same authority");
+                Check(!await payment.VerifyAsync(paymentMarket.Id, paymentOwner.Id + 1, OfflineFirstMonthGateway.Authority, default),
+                    "Another account cannot verify the payment");
+                Check(!await payment.VerifyAsync(paymentMarket.Id, paymentOwner.Id, "wrongAuthority", default),
+                    "A different authority cannot verify the payment");
+                handler.Settle = false;
+                Check(!await payment.VerifyAsync(paymentMarket.Id, paymentOwner.Id, OfflineFirstMonthGateway.Authority, default)
+                    && paymentMarket.FirstMonthPaymentReference == null, "A cancelled payment does not create a receipt");
+                handler.Settle = true;
+                Check(await payment.VerifyAsync(paymentMarket.Id, paymentOwner.Id, OfflineFirstMonthGateway.Authority, default),
+                    "Provider verification records the payment");
+                Check(await payment.VerifyAsync(paymentMarket.Id, paymentOwner.Id, OfflineFirstMonthGateway.Authority, default)
+                    && handler.Verifications == 2, "A verified callback is idempotent");
+                if (payBeforeApproval)
+                {
+                    Check(!await scenarioDb.MarketChargeInfo.AnyAsync(item => item.MarketId == paymentMarket.Id),
+                        "Prepayment grants no coverage before approval");
+                    var rejection = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
+                    {
+                        MarketPersonalsInfoState = Window.Domain.Entities.Market.MarketPersonalsInfoState.Rejected,
+                        RejectedNote = "مدرک خوانا نیست", RequirePendingReview = true, ExpectedReviewCycle = paymentMarket.ReviewCycleId
+                    };
+                    Check(await review.ChangeMarketStateFromAdminPanel(rejection, paymentMarket.Id)
+                        && paymentMarket.FirstMonthPaymentReference == "987654", "Rejection preserves a verified receipt");
+
+                    // Move the existing test fixture through the resubmission state.
+                    paymentMarket.ReviewCycleId = Guid.NewGuid();
+                    paymentMarket.MarketPersonalsInfoState = profile.MarketPersonalsInfoState =
+                        Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations;
+                    await scenarioDb.SaveChangesAsync();
+                    Check(!await review.ChangeMarketStateFromAdminPanel(approval, paymentMarket.Id), "A stale review cycle cannot approve a resubmission");
+                    approval.ExpectedReviewCycle = paymentMarket.ReviewCycleId;
+                    Check(await review.ChangeMarketStateFromAdminPanel(approval, paymentMarket.Id), "Approval consumes prepaid entitlement");
+                    Check(paymentMarket.ActivationTariff == 150000, "Paid seller's reviewed amount is retained for renewal");
+                }
+                var period = await scenarioDb.MarketChargeInfo.SingleAsync(item => item.MarketId == paymentMarket.Id);
+                Check(period.Price == (payBeforeApproval ? 120000 : 150000) && period.EndDate == period.StartDate.AddDays(30),
+                    "Both event orders produce exactly one 30-day period at the verified amount");
+                Check(paymentMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
+                    && profile.MarketPersonalsInfoState == paymentMarket.MarketPersonalsInfoState, "Both states are activated together");
+            }
+            Console.WriteLine("PASS: first-month payment before or after approval, preserved receipt, cancellation, ownership and replay.");
 
             // The new explicit action is not available for active or approved stores.
             var blockedOwner = CreateUser("09100001904", legacyPassword, confirmed: true);
@@ -1968,6 +2077,28 @@ try
             };
             reviewDb.Market.Add(blockedMarket);
             await reviewDb.SaveChangesAsync();
+            var listService = new SellerService(reviewDb, null!, null!, sender);
+            var noProfileFilter = new Window.Domain.ViewModels.Admin.PersonalInfo.ListOfSellersInfoViewModel
+            {
+                MarketName = blockedMarket.MarketName,
+                Mobile = blockedOwner.Mobile
+            };
+            var incompleteMarket = await reviewDb.Market.SingleAsync(item => item.Id == blockedMarket.Id);
+            var originalMarketState = incompleteMarket.MarketPersonalsInfoState;
+            incompleteMarket.MarketPersonalsInfoState =
+                Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller;
+            await reviewDb.SaveChangesAsync();
+            noProfileFilter.MarketPersonalsInfoState = incompleteMarket.MarketPersonalsInfoState;
+            await listService.FilterPersonalInfo(noProfileFilter);
+            Check(noProfileFilter.Entities.Single() is { HasProfile: false } row
+                && row.Market.Id == blockedMarket.Id && row.User.Id == blockedOwner.Id,
+                "The admin list includes a matching incomplete store without a personal-info record");
+            noProfileFilter.CountryId = 1;
+            await listService.FilterPersonalInfo(noProfileFilter);
+            Check(!noProfileFilter.Entities.Any(), "A location filter excludes stores with no profile");
+            incompleteMarket.MarketPersonalsInfoState = originalMarketState;
+            await reviewDb.SaveChangesAsync();
+
             reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
             {
                 UserId = blockedOwner.Id, MarketId = blockedMarket.Id, NationalCode = 1888888888,
@@ -2701,4 +2832,31 @@ sealed class OfflineSms : ISMSService
     }
 
     public Task<SendResult?> SendSimpleSMS(string receptor, string message) => throw new NotSupportedException();
+}
+
+sealed class OfflineFirstMonthGateway(int amount) : HttpMessageHandler
+{
+    public const string Authority = "TSTSELLERFIRSTMONTH";
+    public bool Settle { get; set; }
+    public int Requests { get; private set; }
+    public int Verifications { get; private set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        using var payload = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+        if (payload.RootElement.GetProperty("amount").GetInt32() != amount)
+            throw new InvalidOperationException("The first-month quote differs from the expected amount.");
+        var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        if (request.RequestUri!.AbsolutePath.EndsWith("/request.json", StringComparison.Ordinal))
+        {
+            Requests++;
+            response.Content = new StringContent("{\"data\":{\"code\":100,\"authority\":\"" + Authority + "\"}}");
+        }
+        else
+        {
+            Verifications++;
+            response.Content = new StringContent(Settle ? "{\"data\":{\"code\":100,\"ref_id\":987654}}" : "{\"data\":[],\"errors\":{\"code\":-51}}");
+        }
+        return response;
+    }
 }

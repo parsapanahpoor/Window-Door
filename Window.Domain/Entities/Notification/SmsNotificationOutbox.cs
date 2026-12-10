@@ -7,7 +7,8 @@ public enum SmsNotificationKind
     SellerRegisteredAdmin = 1,
     SellerReviewRequestedAdmin = 2,
     SubscriptionExpiringSeller = 3,
-    SubscriptionExpiredSeller = 4
+    SubscriptionExpiredSeller = 4,
+    SellerInformationStatusChanged = 5
 }
 
 public enum SmsNotificationStatus

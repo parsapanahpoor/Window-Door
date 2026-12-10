@@ -331,3 +331,17 @@ After each task append a concise outcome with commit/evidence, tests executed, u
 - Evidence: solution build 0 errors (22.66s final incremental); SellerDashboardChecks Edge 155.98s with wizard/modal/navigation/validation/360px/no-profile/normal-save checks; SmsLoginChecks `db-only` 171.10s with draft silence, optional-save silence, first-profile submission, active/approved rejection with/without profile, explicit queue/time, automatic-time-null, idempotent/concurrent checks, rejection resubmission, employee denial and migration upgrade. Full SMS HTTP/browser phase not run.
 - Open: spec numbering collision remains; active-store re-review remains WF-04.
 - Early-review regression follow-up: no remote release branch/PR contained the reviewed `ff86164...`; `master`/`develop` lacked WF-01, so a release candidate SHA was not confirmed. Focused LocalDB tests with a real queue on `WaitingForCompleteInfoFromSeller` and `Rejected` showed draft save, link, modal sample and the shared video/cheque transition leave state/cycle/time/review-outbox unchanged; Edge tracking showed step navigation and modal cancel send no submit POST. The reported early-entry behavior did not reproduce; no product logic was changed. Regression tests/spec are on `codex/fix/wf-01-early-review` (solution build 7.39s; Edge 65.60s; LocalDB db-only 47.28s).
+
+- Ordinary seller profile save is available on all three steps for eligible existing profiles. Its confirmation dialog preserves the ordinary-save intent. Edge SellerDashboardChecks verified cancel from every step produces zero profile POSTs and confirm produces one successful POST. Production deployment was not part of this change.
+
+## WF-02 first implementation slice
+- Admin decision writes market/profile together, validates rejection reason and tariff, and requires antiforgery. Approval of a first explicitly submitted profile with zero tariff creates one free 30-day entitlement starting at approval. Isolated SmsLoginChecks db-only passed including repeated approval and both persisted statuses. Admin status badge labels/colors improved. First-month settings, positive prepayment, receipt reconciliation and comprehensive admin UX remain pending. No production changes.
+
+### WF-02 first-month seller activation
+
+- The site setting defaults to zero. First explicit submission snapshots the first-month fee. A verified prepayment survives rejection, does not open seller access, and starts the first 30-day period only after approval. An approved unpaid first month uses the seller-specific amount.
+- First-month checkout is separate from legacy renewal. Verification matches the owner, store, amount and saved ZarinPal authority, and duplicate callbacks preserve the original receipt and period. An issued authority locks the quote while it remains outstanding.
+- The admin queue separates case status, first-month payment and last submission, and combines the two approved/payment-pending labels. The underlying enum is unchanged.
+- Migration: 20261207200943_AddSellerFirstMonthPayment. Isolated SQL checks cover zero-fee activation, both payment/approval orders, receipt preservation, cancellation, ownership and replay with an offline gateway.
+
+- The admin seller queue shows the seller avatar again. The case page supports explicit status changes outside the review queue, rejects stale status/cycle submissions, and requires a valid entitlement for direct activation. First-month approval remains responsible for creating the initial entitlement.

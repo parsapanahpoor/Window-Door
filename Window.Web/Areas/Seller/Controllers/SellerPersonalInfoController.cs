@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Window.Application.Services.Services;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Text;
@@ -541,6 +542,10 @@ public class SellerPersonalInfoController : SellerBaseController
             if (submitForReview)
             {
                 TempData[SuccessMessage] = "پرونده برای بررسی پشتیبانی ارسال شد.";
+                var market = await _sellerService.GetMarketByUserId(userId);
+                if (market is not null && market.UserId == userId && SellerFirstMonth.CanPay(market))
+                    return RedirectToAction(nameof(MarketChargeInformation));
+
                 return RedirectToAction("Index", "Home", new { area = "Seller" });
             }
 
@@ -579,10 +584,63 @@ public class SellerPersonalInfoController : SellerBaseController
 
         #endregion
 
-        return View(await _sellerService.FillMarketChargeInfoViewModel(User.GetUserId()));
+        var userId = User.GetUserId();
+        var model = await _sellerService.FillMarketChargeInfoViewModel(userId);
+        if (model == null) return NotFound();
+
+        var market = await _sellerService.GetMarketByUserId(userId);
+        if (market is not null && market.UserId == userId && market.FirstMonthTariff.HasValue
+            && !await _sellerService.HasCompletedFirstMonthAsync(market.Id, userId))
+        {
+            ViewData["CanPayFirstMonth"] = SellerFirstMonth.CanPay(market);
+            ViewData["FirstMonthPaid"] = market.FirstMonthPaymentReference is not null;
+            ViewData["CanChargeAccount"] = false;
+            model.ChargePrice = market.FirstMonthTariff;
+            return View(model);
+        }
+
+        ViewData["CanChargeAccount"] = model.ChargePrice is >= 0
+            && await _sellerService.HasMarketStateForPayAccountCharge(userId);
+        return View(model);
     }
 
     #endregion
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> PayFirstMonth([FromServices] SellerFirstMonthPayment payment, CancellationToken ct)
+    {
+        try
+        {
+            var url = await payment.BeginAsync(User.GetUserId(), ct);
+            if (url is not null) return Redirect(url);
+        }
+        catch (HttpRequestException) { }
+        catch (System.Text.Json.JsonException) { }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+
+        TempData[ErrorMessage] = "شروع پرداخت ممکن نشد. وضعیت پرونده را بررسی کنید و دوباره تلاش کنید.";
+        return RedirectToAction(nameof(MarketChargeInformation));
+    }
+
+    [HttpGet("Seller/SellerPersonalInfo/FirstMonthReturn/{marketId}")]
+    public async Task<IActionResult> FirstMonthReturn(ulong marketId, string? authority,
+        [FromServices] SellerFirstMonthPayment payment, CancellationToken ct)
+    {
+        try
+        {
+            if (await payment.VerifyAsync(marketId, User.GetUserId(), authority, ct))
+            {
+                TempData[SuccessMessage] = "پرداخت ماه اول ثبت شد. وضعیت فعال‌سازی را در صفحهٔ مدیریت فروشگاه ببینید.";
+                return RedirectToAction(nameof(PageOfManageSellerInformation));
+            }
+        }
+        catch (HttpRequestException) { }
+        catch (System.Text.Json.JsonException) { }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+
+        TempData[ErrorMessage] = "پرداخت تأیید نشد. وضعیت پرداخت را بررسی کنید و در صورت نیاز دوباره تلاش کنید.";
+        return RedirectToAction(nameof(MarketChargeInformation));
+    }
 
     #region Charge Account
 
@@ -602,7 +660,10 @@ public class SellerPersonalInfoController : SellerBaseController
         #region Get Market 
 
         var market = await _sellerService.GetMarketByUserId(User.GetUserId());
-        if(market == null) return NotFound();
+        if(market == null || market.UserId != User.GetUserId()) return NotFound();
+        if (market.FirstMonthTariff.HasValue
+            && !await _sellerService.HasCompletedFirstMonthAsync(market.Id, User.GetUserId()))
+            return RedirectToAction(nameof(MarketChargeInformation));
 
         #endregion
 
@@ -654,7 +715,10 @@ public class SellerPersonalInfoController : SellerBaseController
         #region Get Market 
 
         var market = await _sellerService.GetMarketByMarketId(id);
-        if (market == null) return NotFound();
+        if (market == null || market.UserId != User.GetUserId()) return NotFound();
+        if (market.FirstMonthTariff.HasValue
+            && !await _sellerService.HasCompletedFirstMonthAsync(market.Id, User.GetUserId()))
+            return RedirectToAction(nameof(MarketChargeInformation));
 
         #endregion
 

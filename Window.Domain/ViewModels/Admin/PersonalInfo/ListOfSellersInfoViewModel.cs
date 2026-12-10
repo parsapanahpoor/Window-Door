@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
@@ -6,16 +6,22 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using Window.Domain.Entities.Market;
+using SellerOwner = Window.Domain.Entities.Account.User;
 using Window.Domain.ViewModels.Common;
 using static Window.Domain.ViewModels.User.FilterUserViewModel;
 
 namespace Window.Domain.ViewModels.Admin.PersonalInfo
 {
-    public class ListOfSellersInfoViewModel : BasePaging<MarketPersonalInfo>
+    public sealed record SellerListRow(Market Market, SellerOwner User, bool HasProfile);
+
+    public class ListOfSellersInfoViewModel : BasePaging<SellerListRow>
     {
         #region properties
 
         public string? Username { get; set; }
+        public string? MarketName { get; set; }
+        public string? PaymentStatus { get; set; }
+        public Window.Domain.Enums.SellerType.SellerType? SellerType { get; set; }
 
         public string? Mobile { get; set; }
 

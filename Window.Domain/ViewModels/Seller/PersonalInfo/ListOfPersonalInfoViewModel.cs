@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
@@ -70,6 +70,9 @@ namespace Window.Domain.ViewModels.Seller.PersonalInfo
         public string WorkAddress { get; set; }
 
         public string? RejectedNote { get; set; }
+        public Guid? ExpectedReviewCycle { get; set; }
+        public MarketPersonalsInfoState? ExpectedMarketState { get; set; }
+        public bool RequirePendingReview { get; set; }
 
         public MarketPersonalsInfoState MarketPersonalsInfoState { get; set; }
 

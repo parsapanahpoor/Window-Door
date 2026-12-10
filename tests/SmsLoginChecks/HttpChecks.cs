@@ -63,6 +63,7 @@ internal static class HttpChecks
         app.UseAuthorization();
         app.MapControllers();
         app.MapControllerRoute("area", "{area:exists}/{controller=Home}/{action=Index}/{id?}");
+        app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
         app.MapGet("/session-check", (ClaimsPrincipal user) =>
             user.FindFirstValue(ClaimTypes.AuthenticationMethod) ?? "password").RequireAuthorization();
         app.MapGet("/session-account", (ClaimsPrincipal user) =>
@@ -548,6 +549,39 @@ internal static class HttpChecks
         using (var directPanel = await anonymousPanel.GetAsync("/Seller"))
             Check(directPanel.StatusCode == HttpStatusCode.Redirect && directPanel.Headers.Location?.AbsolutePath == "/Login",
                 "Direct panel access without a session is redirected to login");
+
+        await using (var impersonationDb = new WindowDbContext(options))
+        {
+            const string targetMobile = phone;
+            var targetId = await impersonationDb.Users.Where(u => u.Mobile == targetMobile && u.IsMobileConfirm)
+                .Select(u => u.Id).SingleAsync();
+            using var playwright = await Microsoft.Playwright.Playwright.CreateAsync();
+            await using var edge = await playwright.Chromium.LaunchAsync(new() { Channel = "msedge", Headless = true });
+            var page = await edge.NewPageAsync();
+            var root = app.Urls.Single();
+            await page.RouteAsync("**/*", route => new Uri(route.Request.Url).Authority == new Uri(root).Authority
+                ? route.ContinueAsync() : route.AbortAsync());
+            await page.GotoAsync(root + "/login/password");
+            await page.Locator("input[name='Mobile']").FillAsync("09100000011");
+            await page.Locator("input[name='Password']").FillAsync("fixture-password");
+            var login = await page.RunAndWaitForResponseAsync(
+                () => page.Locator("form button[type='submit']").First.ClickAsync(),
+                response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath == "/login/password");
+            Check(login.Status == 302, "Browser admin fixture signs in");
+            var list = await page.GotoAsync(root + "/Admin/User?Mobile=" + targetMobile);
+            Check(list?.Status == 200, "Browser loads the actual admin user list");
+            var form = page.Locator("form[action$='/LoginWithUser']").Filter(
+                new() { Has = page.Locator($"input[name='userId'][value='{targetId}']") });
+            page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
+            var loginAs = await page.RunAndWaitForResponseAsync(
+                () => form.GetByRole(Microsoft.Playwright.AriaRole.Button, new() { Name = "ورود به حساب کاربر" }).ClickAsync(),
+                response => response.Request.Method == "POST" && response.Url.EndsWith("/LoginWithUser"));
+            if (loginAs.Status != 302)
+                throw new InvalidOperationException($"Login-as HTTP {loginAs.Status}: {await loginAs.TextAsync()}");
+            var session = await page.APIRequest.GetAsync(root + "/session-account");
+            Check(await session.TextAsync() == targetId.ToString(), "Browser now has the target account session");
+            Console.WriteLine("PASS: Edge admin user list login-as button replaces session with the selected account.");
+        }
 
         await RegistrationBrowserChecks.RunAsync(app.Urls.Single(), sender);
         await app.StopAsync();

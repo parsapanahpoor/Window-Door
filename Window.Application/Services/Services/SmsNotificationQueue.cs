@@ -25,6 +25,7 @@ public sealed class SmsNotificationQueue(
     ILogger<SmsNotificationQueue> logger,
     IServiceScopeFactory scopeFactory) : ISmsNotificationQueue
 {
+    internal const string SellerStatusTemplate = "ChangeSellerInformationStatus";
     private const int MaxAttempts = 5;
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(2);
 
@@ -214,6 +215,7 @@ public sealed class SmsNotificationQueue(
                 }
             }
 
+            var messageToken1 = row.Token1 ?? string.Empty;
             var messageToken3 = row.Token3;
             if (row.Kind is SmsNotificationKind.SubscriptionExpiringSeller or SmsNotificationKind.SubscriptionExpiredSeller)
             {
@@ -231,6 +233,18 @@ public sealed class SmsNotificationQueue(
                     continue;
                 }
 
+                var companyName = await db.MarketPersonalInfo.AsNoTracking()
+                    .Where(info => !info.IsDelete && info.MarketId == eligible.MarketId && info.UserId == eligible.UserId)
+                    .OrderByDescending(info => info.Id)
+                    .Select(info => info.CompanyName)
+                    .FirstOrDefaultAsync(cancellationToken);
+                messageToken1 = !string.IsNullOrWhiteSpace(companyName)
+                    ? companyName.Trim()
+                    : await db.Market.AsNoTracking()
+                        .Where(market => !market.IsDelete && market.Id == eligible.MarketId)
+                        .Select(market => market.MarketName)
+                        .FirstOrDefaultAsync(cancellationToken) ?? "فروشگاه";
+
                 messageToken3 = eligible.End.ToShamsi();
             }
 
@@ -239,7 +253,7 @@ public sealed class SmsNotificationQueue(
             var failed = false;
             try
             {
-                var result = await sms.SendLookupSMS(row.RecipientMobile, row.Token1 ?? string.Empty, row.Token2, messageToken3, template);
+                var result = await sms.SendLookupSMS(row.RecipientMobile, messageToken1, row.Token2, messageToken3, template);
                 if (result is null)
                 {
                     failed = true;
@@ -303,8 +317,9 @@ public sealed class SmsNotificationQueue(
     private (bool Enabled, string Template) ReadSettings(SmsNotificationKind kind)
     {
         var section = configuration.GetSection($"SmsNotifications:{kind}");
-        var enabled = bool.TryParse(section["Enabled"], out var value) && value;
-        var template = section["Template"]?.Trim() ?? string.Empty;
+        var statusNotification = kind == SmsNotificationKind.SellerInformationStatusChanged;
+        var enabled = bool.TryParse(section["Enabled"], out var value) ? value : statusNotification;
+        var template = section["Template"]?.Trim() ?? (statusNotification ? SellerStatusTemplate : string.Empty);
         return (enabled, template);
     }
 }

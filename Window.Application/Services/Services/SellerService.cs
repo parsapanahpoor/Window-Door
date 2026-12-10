@@ -21,6 +21,7 @@ using Window.Domain.Entities.Account;
 using Window.Domain.Entities.Log;
 using Window.Domain.Entities.Market;
 using Window.Domain.Entities.Wallet;
+using Window.Domain.Entities.Notification;
 using Window.Domain.Interfaces;
 using Window.Domain.ViewModels.Admin.Log;
 using Window.Domain.ViewModels.Admin.PersonalInfo;
@@ -170,6 +171,9 @@ namespace Window.Application.Services.Services
             return true;
         }
 
+        public Task<bool> HasCompletedFirstMonthAsync(ulong marketId, ulong userId) =>
+            _context.MarketChargeInfo.AnyAsync(item => !item.IsDelete && item.MarketId == marketId && item.UserId == userId);
+
         public async Task<bool> ChargeAccount(ulong marketId, ulong userId)
         {
             #region Get MArket 
@@ -273,7 +277,7 @@ namespace Window.Application.Services.Services
         {
             var market = await _context.Market.AsNoTracking()
                 .Where(item => !item.IsDelete && item.UserId == userId)
-                .Select(item => new { item.Id, item.MarketPersonalsInfoState, item.ReviewSubmittedAtUtc })
+                .Select(item => new { item.Id, item.MarketPersonalsInfoState, item.ReviewSubmittedAtUtc, item.FirstMonthTariff, item.FirstMonthPaymentReference })
                 .FirstOrDefaultAsync();
 
             // Employees share the store but never receive the owner-only status summary.
@@ -298,7 +302,7 @@ namespace Window.Application.Services.Services
             // existing rules and normalization paths.
             var renewalAllowed = !hasActiveCoverage;
 
-            return SellerStatusSummaryFactory.Create(
+            var summary = SellerStatusSummaryFactory.Create(
                 true,
                 market.MarketPersonalsInfoState,
                 progress,
@@ -308,6 +312,18 @@ namespace Window.Application.Services.Services
                 renewalAllowed,
                 now,
                 market.ReviewSubmittedAtUtc);
+
+            if (summary.Kind != SellerStatusKind.InReview)
+                return summary;
+            if (market.FirstMonthPaymentReference is not null && latestChargeEndDate is null)
+                return summary with { Message = "پرداخت ماه اول ثبت شده است. پس از تأیید پرونده، اشتراک فعال می‌شود." };
+            if (market.FirstMonthTariff is > 0 && latestChargeEndDate is null)
+                return summary with
+                {
+                    NextStepName = "پرداخت شارژ ماه اول",
+                    Link = new SellerStatusLink("SellerPersonalInfo", "MarketChargeInformation", "پرداخت شارژ ماه اول")
+                };
+            return summary;
         }
 
         public async Task<Market?> GetMarketByUserId(ulong userId)
@@ -1279,6 +1295,15 @@ namespace Window.Application.Services.Services
                 }
                 await _context.SaveChangesAsync();
 
+                if (submitForReview && !market.FirstMonthTariff.HasValue
+                    && !market.ReviewSubmittedAtUtc.HasValue
+                    && !await _context.MarketChargeInfo.AnyAsync(item => item.MarketId == market.Id && !item.IsDelete))
+                {
+                    market.FirstMonthTariff = await _context.SiteSettings
+                        .Where(item => !item.IsDelete).OrderBy(item => item.Id)
+                        .Select(item => item.SellerFirstMonthTariff).FirstOrDefaultAsync();
+                }
+
                 await SellerReviewTransition.ApplyAsync(_context, _smsNotifications, userId, force: submitForReview);
                 await _context.SaveChangesAsync();
 
@@ -1359,47 +1384,117 @@ namespace Window.Application.Services.Services
 
         public async Task<bool> ChangeMarketStateFromAdminPanel(ListOfPersonalInfoViewModel model, ulong marketId)
         {
-            #region Model State Validation 
-
-            if (string.IsNullOrEmpty(model.RejectedNote) && model.MarketPersonalsInfoState == MarketPersonalsInfoState.Rejected)
-            {
+            if (!Enum.IsDefined(model.MarketPersonalsInfoState)
+                || model.ActivationTariff < 0
+                || (model.MarketPersonalsInfoState == MarketPersonalsInfoState.Rejected
+                    && string.IsNullOrWhiteSpace(model.RejectedNote)))
                 return false;
-            }
 
-            if (model.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller)
-            {
-                return false;
-            }
-
-            #endregion
-
-            #region Get Market 
-
-            var market = await GetMarketByMarketId(marketId);
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM [Market] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {marketId} AND [IsDelete] = 0");
+            var market = await _context.Market.SingleOrDefaultAsync(item => item.Id == marketId && !item.IsDelete);
             if (market == null) return false;
+            await _context.Entry(market).ReloadAsync();
+            if (market.IsDelete) return false;
+            if (model.ExpectedMarketState.HasValue &&
+                (market.MarketPersonalsInfoState != model.ExpectedMarketState || market.ReviewCycleId != model.ExpectedReviewCycle))
+                return false;
+            if (model.RequirePendingReview &&
+                (market.MarketPersonalsInfoState != MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
+                 || market.ReviewCycleId != model.ExpectedReviewCycle))
+                return false;
 
-            market.MarketPersonalsInfoState = model.MarketPersonalsInfoState;
-            market.ActivationTariff = model.ActivationTariff;
-
-            _context.Market.Update(market);
-            await _context.SaveChangesAsync();
-
-            #endregion
-
-            #region Update Market Personal Info State 
-
-            var info = await _context.MarketPersonalInfo.FirstOrDefaultAsync(p => !p.IsDelete && p.MarketId == market.Id);
+            var info = await _context.MarketPersonalInfo
+                .FirstOrDefaultAsync(p => !p.IsDelete && p.MarketId == market.Id && p.UserId == market.UserId);
             if (info == null) return false;
 
-            info.MarketPersonalsInfoState = model.MarketPersonalsInfoState;
-            info.RejectDescription = model.RejectedNote;
+            var nextState = model.MarketPersonalsInfoState;
+            if (model.ExpectedMarketState.HasValue)
+            {
+                if (nextState == MarketPersonalsInfoState.ActiveMarketAccount &&
+                    !await _context.MarketChargeInfo.AnyAsync(item => item.MarketId == market.Id && !item.IsDelete && item.EndDate >= DateTime.Now))
+                    return false;
 
+                if (nextState == MarketPersonalsInfoState.WaitingForPyedFromSeller && market.FirstMonthPaymentReference is not null &&
+                    !await _context.MarketChargeInfo.AnyAsync(item => item.MarketId == market.Id && !item.IsDelete))
+                    return false;
+            }
+            var renewalTariff = nextState == MarketPersonalsInfoState.Rejected ? market.ActivationTariff : model.ActivationTariff;
+            if (nextState == MarketPersonalsInfoState.AcceptedPersonalInformation)
+            {
+                if (market.MarketPersonalsInfoState == MarketPersonalsInfoState.ActiveMarketAccount)
+                    return false;
+
+                var hasPriorPeriod = await _context.MarketChargeInfo.AnyAsync(item => item.MarketId == market.Id && !item.IsDelete);
+                if (!hasPriorPeriod && (market.FirstMonthTariff.HasValue ||
+                    (market.ReviewSubmittedAtUtc.HasValue &&
+                     market.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations)))
+                {
+                    var paid = market.FirstMonthPaymentReference is not null;
+                    if (!paid)
+                    {
+                        if (market.FirstMonthAuthority is not null && market.FirstMonthTariff != model.ActivationTariff)
+                            return false;
+
+                        market.FirstMonthTariff = model.ActivationTariff;
+                        renewalTariff = 0;
+                    }
+
+                    if (paid || market.FirstMonthTariff == 0)
+                    {
+                        if (await _context.MarketChargeInfo.AnyAsync(item => item.MarketId == market.Id && !item.IsDelete))
+                            return false;
+                        SellerFirstMonth.Activate(_context, market, info, market.FirstMonthTariff.Value);
+                        nextState = MarketPersonalsInfoState.ActiveMarketAccount;
+                    }
+                    else
+                    {
+                        nextState = MarketPersonalsInfoState.WaitingForPyedFromSeller;
+                        renewalTariff = market.FirstMonthTariff.Value;
+                    }
+                }
+            }
+
+            if (model.ExpectedMarketState.HasValue && nextState != model.ExpectedMarketState.Value && _smsNotifications is not null)
+            {
+                var mobile = await _context.Users.Where(user => user.Id == market.UserId
+                        && !user.IsDelete && !user.IsBan && user.IsMobileConfirm
+                        && !EF.Property<bool>(user, MobileLoginKey.Excluded))
+                    .Select(user => user.Mobile)
+                    .SingleOrDefaultAsync();
+                if (MobileNumber.Normalize(mobile) is { } recipient)
+                {
+                    var companyName = string.IsNullOrWhiteSpace(info.CompanyName) ? market.MarketName : info.CompanyName.Trim();
+                    var statusLabel = nextState switch
+                    {
+                        MarketPersonalsInfoState.AcceptedPersonalInformation or MarketPersonalsInfoState.WaitingForPyedFromSeller
+                            => "تأییدشده، در انتظار پرداخت",
+                        MarketPersonalsInfoState.ActiveMarketAccount => "فعال",
+                        MarketPersonalsInfoState.DisAcctiveMarketAccount => "غیرفعال",
+                        MarketPersonalsInfoState.Rejected => "نیازمند اصلاح",
+                        MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller => "در انتظار تکمیل اطلاعات",
+                        _ => "در انتظار بررسی"
+                    };
+                    await _smsNotifications.EnqueueAsync(SmsNotificationKind.SellerInformationStatusChanged,
+                        $"SellerInformationStatusChanged:{market.Id}:{Guid.NewGuid():N}", recipient,
+                        companyName is { Length: > 200 } ? companyName[..200] : companyName,
+                        statusLabel, recipientUserId: market.UserId);
+                }
+            }
+
+            market.MarketPersonalsInfoState = nextState;
+            market.ActivationTariff = renewalTariff;
+            info.MarketPersonalsInfoState = nextState;
+            info.RejectDescription = model.MarketPersonalsInfoState == MarketPersonalsInfoState.Rejected
+                ? model.RejectedNote?.Trim()
+                : null;
+
+            _context.Market.Update(market);
             _context.MarketPersonalInfo.Update(info);
             await _context.SaveChangesAsync();
-
+            await transaction.CommitAsync();
             return true;
-
-            #endregion
         }
 
         public async Task<List<MarketPersonalInfo>?> WaitingForAcceptSellerPErsonalInfos()
@@ -1415,61 +1510,39 @@ namespace Window.Application.Services.Services
 
         public async Task<ListOfSellersInfoViewModel> FilterPersonalInfo(ListOfSellersInfoViewModel filter)
         {
-            var query = _context.MarketPersonalInfo
-                .Include(u => u.User)
-                .Include(p => p.Market)
-                .Where(p => !p.IsDelete)
-                .OrderByDescending(p => p.CreateDate)
-                .AsQueryable();
+            var query = from market in _context.Market.AsNoTracking()
+                        where !market.IsDelete && !market.User.IsDelete
+                        from profile in _context.MarketPersonalInfo
+                            .Where(info => !info.IsDelete && info.MarketId == market.Id && info.UserId == market.UserId)
+                            .OrderByDescending(info => info.Id)
+                            .Take(1).DefaultIfEmpty()
+                        select new
+                        {
+                            Market = market,
+                            market.User,
+                            Profile = profile,
+                            CreateDate = profile == null ? market.CreateDate : profile.CreateDate
+                        };
 
-            #region Order By State 
+            if (filter.MarketPersonalsInfoState is MarketPersonalsInfoState.WaitingForPyedFromSeller
+                or MarketPersonalsInfoState.AcceptedPersonalInformation)
+                query = query.Where(item => item.Market.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForPyedFromSeller
+                    || item.Market.MarketPersonalsInfoState == MarketPersonalsInfoState.AcceptedPersonalInformation);
+            else if (filter.MarketPersonalsInfoState.HasValue)
+                query = query.Where(item => item.Market.MarketPersonalsInfoState == filter.MarketPersonalsInfoState.Value);
 
-            if (filter.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForPyedFromSeller)
-            {
-                query = query.Where(p => p.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForPyedFromSeller);
-            }
+            if (!string.IsNullOrWhiteSpace(filter.MarketName))
+                query = query.Where(item => item.Market.MarketName.Contains(filter.MarketName.Trim()));
 
-            if (filter.MarketPersonalsInfoState == MarketPersonalsInfoState.DisAcctiveMarketAccount)
-            {
-                query = query.Where(p => p.MarketPersonalsInfoState == MarketPersonalsInfoState.DisAcctiveMarketAccount);
-            }
+            if (filter.PaymentStatus == "paid")
+                query = query.Where(item => item.Market.FirstMonthPaymentReference != null);
+            else if (filter.PaymentStatus == "unpaid")
+                query = query.Where(item => item.Market.FirstMonthTariff > 0 && item.Market.FirstMonthPaymentReference == null);
+            else if (filter.PaymentStatus == "free")
+                query = query.Where(item => item.Market.FirstMonthTariff == 0);
 
-            if (filter.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller)
-            {
-                query = query.Where(p => p.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller);
-            }
-
-            if (filter.MarketPersonalsInfoState == MarketPersonalsInfoState.ActiveMarketAccount)
-            {
-                query = query.Where(p => p.MarketPersonalsInfoState == MarketPersonalsInfoState.ActiveMarketAccount);
-            }
-
-            if (filter.MarketPersonalsInfoState == MarketPersonalsInfoState.AcceptedPersonalInformation)
-            {
-                query = query.Where(p => p.MarketPersonalsInfoState == MarketPersonalsInfoState.AcceptedPersonalInformation);
-            }
-
-            if (filter.MarketPersonalsInfoState == MarketPersonalsInfoState.Rejected)
-            {
-                query = query.Where(p => p.MarketPersonalsInfoState == MarketPersonalsInfoState.Rejected);
-            }
-
-            if (filter.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations)
-            {
-                query = query.Where(p => p.MarketPersonalsInfoState == MarketPersonalsInfoState.WaitingForConfirmPersonalInformations);
-            }
-
-            #endregion
-
-            switch (filter.OrderType)
-            {
-                case FilterUserViewModel.FilterUserOrderType.CreateDate_DES:
-                    query = query.OrderByDescending(u => u.CreateDate);
-                    break;
-                case FilterUserViewModel.FilterUserOrderType.CreateDate_ASC:
-                    query = query.OrderBy(u => u.CreateDate);
-                    break;
-            }
+            if (filter.SellerType.HasValue)
+                query = query.Where(item => item.Profile != null && item.Profile.SellerType == filter.SellerType.Value);
 
             #region filter
 
@@ -1482,54 +1555,63 @@ namespace Window.Application.Services.Services
                 query = query.Where(u => u.User.Username.Contains(filter.Username));
             }
 
-            if (!string.IsNullOrEmpty(filter.FromDate))
+            if (TryParseSellerFilterDate(filter.FromDate, out var fromDate))
+                query = query.Where(item => item.CreateDate >= fromDate);
+
+            if (TryParseSellerFilterDate(filter.ToDate, out var toDate) && toDate.Date < DateTime.MaxValue.Date)
             {
-                var spliteDate = filter.FromDate.Split('/');
-                int year = int.Parse(spliteDate[0]);
-                int month = int.Parse(spliteDate[1]);
-                int day = int.Parse(spliteDate[2]);
-                DateTime fromDate = new DateTime(year, month, day, new PersianCalendar());
-
-                query = query.Where(s => s.CreateDate >= fromDate);
+                var nextDay = toDate.AddDays(1);
+                query = query.Where(item => item.CreateDate < nextDay);
             }
-
-            if (!string.IsNullOrEmpty(filter.ToDate))
-            {
-                var spliteDate = filter.ToDate.Split('/');
-                int year = int.Parse(spliteDate[0]);
-                int month = int.Parse(spliteDate[1]);
-                int day = int.Parse(spliteDate[2]);
-                DateTime toDate = new DateTime(year, month, day, new PersianCalendar());
-
-                query = query.Where(s => s.CreateDate <= toDate);
-            }
-
             if (filter.CountryId.HasValue)
             {
-                query = query.Where(p => p.CountryId == filter.CountryId);
+                query = query.Where(p => p.Profile != null && p.Profile.CountryId == filter.CountryId);
             }
 
             if (filter.StateId.HasValue)
             {
-                query = query.Where(p => p.StateId == filter.StateId);
+                query = query.Where(p => p.Profile != null && p.Profile.StateId == filter.StateId);
             }
 
             if (filter.CityId.HasValue)
             {
-                query = query.Where(p => p.CityId == filter.CityId);
+                query = query.Where(p => p.Profile != null && p.Profile.CityId == filter.CityId);
             }
 
             #endregion
 
             #region paging
 
-            await filter.Paging(query);
+            var ordered = filter.OrderType == FilterUserViewModel.FilterUserOrderType.CreateDate_ASC
+                ? query.OrderBy(item => item.CreateDate).ThenBy(item => item.Market.Id)
+                : query.OrderByDescending(item => item.CreateDate).ThenByDescending(item => item.Market.Id);
+            await filter.Paging(ordered.Select(item => new SellerListRow(
+                item.Market, item.User, item.Profile != null)));
 
             #endregion
 
             return filter;
         }
 
+        private static bool TryParseSellerFilterDate(string? value, out DateTime date)
+        {
+            date = default;
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            var parts = value.Trim().Split('/');
+            if (parts.Length != 3 || !int.TryParse(parts[0], out var year)
+                || !int.TryParse(parts[1], out var month) || !int.TryParse(parts[2], out var day))
+                return false;
+
+            try
+            {
+                date = new DateTime(year, month, day, new PersianCalendar());
+                return true;
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return false;
+            }
+        }
         public async Task<LogForBrandsViewModel> FilterLogForBrands(LogForBrandsViewModel filter)
         {
             var query = _context.LogForBrands
