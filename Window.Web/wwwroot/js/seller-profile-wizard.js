@@ -35,7 +35,6 @@
 
         previous.hidden = step === 'info';
         next.hidden = step === 'samples';
-        if (save) save.hidden = step !== 'info';
 
         const heading = sections.find(section => section.dataset.wizardStep === step)?.querySelector('h2');
         if (heading && moveFocus) {
@@ -78,6 +77,49 @@
     modal?.on('hidden.bs.modal', () => {
         if (!confirm?.disabled && submitFlag) submitFlag.value = 'false';
     });
+
+    if (save && form && submitFlag) {
+        const saveModal = window.jQuery?.('#sellerSaveChangesModal');
+        const confirmSave = document.getElementById('sellerSaveChangesConfirm');
+        let confirmed = false;
+
+        function submitSave() {
+            if (confirmed) return;
+            confirmed = true;
+            submitFlag.value = 'false';
+            try {
+                form.requestSubmit();
+            } finally {
+                confirmed = false;
+            }
+        }
+
+        function openSave() {
+            if (saveModal && typeof saveModal.modal === 'function')
+                saveModal.modal('show');
+            else if (window.confirm('آیا می‌خواهی تغییرات اطلاعات و مدارک فروشگاه را ذخیره کنی؟'))
+                submitSave();
+        }
+
+        save.addEventListener('click', openSave);
+        form.addEventListener('submit', event => {
+            if (!confirmed) {
+                event.preventDefault();
+                openSave();
+            }
+        });
+        form.addEventListener('invalid', () => {
+            if (current !== 'info') setStep('info', false);
+            saveModal?.modal('hide');
+        }, true);
+        confirmSave?.addEventListener('click', () => {
+            saveModal.modal('hide');
+            submitSave();
+        });
+        saveModal?.on('hidden.bs.modal', () => {
+            if (current !== 'info' || !form.querySelector(':invalid')) save.focus();
+        });
+    }
 
     setStep(current, false);
     form?.querySelector('.input-validation-error')?.focus();

@@ -169,6 +169,17 @@
                                                 <a title="@Localizer["Edit user"]" asp-controller="User" asp-action="EditUser" asp-route-id="@item.Id" class="btn btn-warning btn-circle btn-xs">
                                                     <i class="glyphicon glyphicon-edit"></i>
                                                 </a>
+                                                @if (!item.IsBan && item.IsMobileConfirm)
+                                                {
+                                                    <form asp-action="LoginWithUser" method="post" class="d-inline"
+                                                          onsubmit="return confirm('با ورود به این حساب، نشست فعلی ادمین جایگزین می‌شود. ادامه می‌دهید؟');">
+                                                        <input type="hidden" name="userId" value="@item.Id" />
+                                                        <button type="submit" class="btn btn-success btn-circle btn-xs"
+                                                                title="ورود به حساب کاربر" aria-label="ورود به حساب کاربر">
+                                                            <i class="glyphicon glyphicon-log-in" aria-hidden="true"></i>
+                                                        </button>
+                                                    </form>
+                                                }
                                                 <button onclick="DeleteAjax(@item.Id, '@Url.Action("RemoveUser", "User", new {area = "Admin", userId = item.Id})')" class="btn btn-danger btn-circle btn-xs"><i class="glyphicon glyphicon-trash"></i></button>
 
                                             }

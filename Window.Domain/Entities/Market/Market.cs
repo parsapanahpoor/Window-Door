@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -19,6 +19,14 @@ namespace Window.Domain.Entities.Market
         public MarketPersonalsInfoState MarketPersonalsInfoState { get; set; }
 
         public int ActivationTariff { get; set; }
+
+        public int? FirstMonthTariff { get; set; }
+
+        [System.ComponentModel.DataAnnotations.MaxLength(64)]
+        public string? FirstMonthAuthority { get; set; }
+
+        [System.ComponentModel.DataAnnotations.MaxLength(64)]
+        public string? FirstMonthPaymentReference { get; set; }
 
         /// <summary>Set once when the new-seller notification was generated for this store.</summary>
         public DateTime? SellerRegistrationNotifiedAtUtc { get; set; }

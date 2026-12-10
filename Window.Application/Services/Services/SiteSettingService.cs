@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Immutable;
 using Window.Application.Services.Interfaces;
@@ -143,6 +143,7 @@ public class SiteSettingService : ISiteSettingService
             site.SMSForDisActiveFrom3Day = siteSetting.SMSForDisActiveFrom3Day;
             site.SMSForDisActiveFrom15Day = siteSetting.SMSForDisActiveFrom15Day;
             site.ChargeOfNewMarkets = siteSetting.ChargeOfNewMarkets;
+            site.SellerFirstMonthTariff = siteSetting.SellerFirstMonthTariff;
 
             _context.SiteSettings.Update(site);
             await _context.SaveChangesAsync();

@@ -1,4 +1,4 @@
-﻿@using Window.Application.StticTools
+@using Window.Application.StticTools
 @using Window.Application.Convertors
 @using Window.Application.Extensions
 @using Window.Domain.Enums
@@ -9,7 +9,12 @@
 @inject IHtmlLocalizer<SharedLocalizer> SharedHtmlLocalizer
 
 @{
-    ViewData["Title"] = "لیست اطلاعات شخصی ";
+    ViewData["Title"] = "بررسی پروندهٔ فروشگاه";
+    var market = ViewData["ReviewMarket"] as Window.Domain.Entities.Market.Market;
+    var currentState = market?.MarketPersonalsInfoState;
+    var firstMonthPaid = market?.FirstMonthPaymentReference is not null;
+    var tariff = market?.FirstMonthTariff ?? Model.ActivationTariff;
+    var quoteLocked = !firstMonthPaid && market?.FirstMonthAuthority is not null;
     var countries = ViewData["Countries"] != null ? ViewData["Countries"] as List<SelectListViewModel> : null;
     var states = ViewData["States"] != null ? ViewData["States"] as List<SelectListViewModel> : null;
     var cities = ViewData["Cities"] != null ? ViewData["Cities"] as List<SelectListViewModel> : null;
@@ -73,65 +78,65 @@
 }
 
 
-    <div class="col-lg-12 col-sm-12">
+    @section Styles { <link rel="stylesheet" href="~/css/admin-seller-review.css" asp-append-version="true" /> }
+<header class="sr-heading sr-detail-heading" dir="rtl"><h1>پروندهٔ @market?.MarketName</h1><p>فروشندگان / مشاهدهٔ پرونده</p><nav class="sr-section-links" aria-label="بخش‌های پرونده"><a class="btn sr-secondary" href="#seller-documents">اطلاعات و مدارک</a> <a class="btn sr-secondary" href="#seller-charge-history">سابقهٔ شارژ</a></nav></header>
+<div class="col-lg-12 col-sm-12">
 
         <div class="row">
             <div class="col-lg-12 col-sm-12">
                 <div class="row">
 
-                    <form method="post" asp-action="SellerPersonalInfoDetail" asp-controller="SellerPersonalInfo" asp-area="Admin" enctype="multipart/form-data">
-
-                        <input type="hidden" asp-for="PhotoOfBusinessLicense" />
-                        <input type="hidden" asp-for="PhotoOfNationalCode" />
-                        <input type="hidden" asp-for="CompanyLogo" />
-                        <input type="hidden" name="marketId" value="@ViewBag.marketId" />
-
-                        <div class="col-lg-12">
-                            <div class="widget">
-                                <div class="widget-header bordered-bottom bordered-green">
-                                    <span class="widget-caption"> تایین وضعیت  </span>
-                                </div>
-                                <div class="widget-body">
-                                    <div class="row">
-
-                                        <div class="form-group col-md-12 col-sm-12">
-                                            <label asp-for="MarketPersonalsInfoState">وضعیت های فروشنده</label>
-                                            <select asp-for="MarketPersonalsInfoState" class="form-control" asp-items="Html.GetEnumSelectList(typeof(Window.Domain.Entities.Market.MarketPersonalsInfoState))"></select>
-                                            <span class="text-danger" asp-validation-for="MarketPersonalsInfoState"></span>
-                                        </div>
-
-                                        <div class="form-group col-md-12 col-sm-12">
-                                            <label asp-for="RejectedNote">علت عدم تایید اطلاعات </label>
-                                            <textarea type="text" rows="7" class="form-control" asp-for="RejectedNote" placeholder="دلیل رد کردن اطلاعات را ذکر کنید "></textarea>
-                                            <span class="text-danger" asp-validation-for="RejectedNote"></span>
-                                        </div>
-
-                                        <div class="form-group col-md-12 col-sm-12">
-                                            <label asp-for="ActivationTariff">مبلغ شارژ حساب ماه بعد </label>
-                                            <input type="text" rows="7" class="form-control" asp-for="ActivationTariff">
-                                            <span class="text-danger" asp-validation-for="ActivationTariff"></span>
-                                        </div>
-
-                                        <hr class="margin-bottom-10 margin-top-10" />
-
-                                        <div class="col-md-12 flex-style">
-                                            <button type="submit" class="btn btn-labeled btn-warning">
-                                                <i class="btn-label glyphicon glyphicon-ok"></i>ویرایش
-                                            </button>
-                                        </div>
-
-                                    </div>
-                                </div>
+                    <section class="sr-summary" aria-labelledby="seller-review-summary">
+                        <a asp-action="ListOfSellersPersonalInfos">بازگشت به فهرست پرونده‌ها</a>
+                        <h2 id="seller-review-summary">@market?.MarketName</h2>
+                        <p class="label label-warning">@(currentState?.ToString() switch { "WaitingForConfirmPersonalInformations" => "در انتظار بررسی", "WaitingForCompleteInfoFromSeller" => "پرونده ناقص", "AcceptedPersonalInformation" or "WaitingForPyedFromSeller" => "منتظر پرداخت", "ActiveMarketAccount" => "فعال", "DisAcctiveMarketAccount" => "غیرفعال", "Rejected" => "نیازمند اصلاح", _ => "نامشخص" })</p><p>مدیریت وضعیت پرونده
+                            @if (market?.ReviewSubmittedAtUtc is DateTime submittedAt)
+                            {
+                                <span> · تاریخ ارسال @submittedAt.ToShamsi()</span>
+                            }
+                        </p>
+                        @if (firstMonthPaid)
+                        {
+                            <p><span class="label label-success">ماه اول پرداخت شده</span> @tariff.ToString("N0") ریال</p>
+                        }
+                        </section><section class="sr-decision"><h2>تغییر وضعیت فروشگاه</h2><form method="post" asp-action="SellerPersonalInfoDetail">
+                            <input type="hidden" name="marketId" value="@market?.Id" />
+                            <input type="hidden" name="ExpectedMarketState" value="@currentState" />
+                            <input type="hidden" name="ExpectedReviewCycle" value="@market?.ReviewCycleId" />
+                            <div class="form-group">
+                                <label for="MarketPersonalsInfoState">تغییر وضعیت فروشگاه</label>
+                                <select id="MarketPersonalsInfoState" name="MarketPersonalsInfoState" class="form-control" required>
+                                    <option value="" selected disabled>وضعیت جدید را انتخاب کنید</option>
+                                    <option value="WaitingForCompleteInfoFromSeller">پرونده ناقص</option>
+                                    <option value="WaitingForConfirmPersonalInformations">در انتظار بررسی</option>
+                                    <option value="AcceptedPersonalInformation">تأیید مدارک و تعیین وضعیت پرداخت</option>
+                                    <option value="WaitingForPyedFromSeller">در انتظار پرداخت</option>
+                                    <option value="ActiveMarketAccount">فعال (با اشتراک معتبر)</option>
+                                    <option value="DisAcctiveMarketAccount">غیرفعال</option>
+                                    <option value="Rejected">نیازمند اصلاح</option>
+                                </select>
                             </div>
-                        </div>
-
-                    </form>
+                            <div class="form-group">
+                                <label for="ActivationTariff">@(firstMonthPaid ? "مبلغ تمدید (ریال)" : "مبلغ شارژ حساب (ریال)")</label>
+                                <input id="ActivationTariff" name="ActivationTariff" type="number" min="0"
+                                       class="form-control" value="@tariff" readonly="@quoteLocked" required />
+                                @if (quoteLocked)
+                                {
+                                    <small>مبلغ تا تعیین تکلیف درخواست پرداخت فعلی ثابت می‌ماند.</small>
+                                }
+                            </div>
+                            <div class="form-group">
+                                <label asp-for="RejectedNote">دلیل درخواست اصلاح</label>
+                                <textarea asp-for="RejectedNote" class="form-control" rows="3"></textarea>
+                            </div>
+                            <button type="submit" class="btn sr-primary">ذخیرهٔ وضعیت</button>
+                        </form>                    </section>
 
 
                     <div class="col-lg-12">
                         <div class="widget">
                             <div class="widget-header bordered-bottom bordered-green">
-                                <span class="widget-caption"> اطلاعات شخصی  </span>
+                                <span class="widget-caption" id="seller-documents">اطلاعات و مدارک</span>
                             </div>
                             <div class="widget-body">
                                 <div class="row">
@@ -415,11 +420,11 @@
                     <div class="well with-header with-footer table-responsive" style="padding-bottom: 30px;">
                         <div class="header bordered-azure">
                             <div class="flex-style">
-                                <span> لیست اطلاعات پرداختی شارژ حساب کاربر   </span>
+                                <span id="seller-charge-history">سابقهٔ شارژ</span>
                             </div>
                         </div>
 
-                        @if (Model.MarketLinks != null && Model.MarketLinks.Any())
+                        @if (Model.MarketChargeInfos != null && Model.MarketChargeInfos.Any())
                         {
                             <table class="table table-hover table-bordered tc vm ">
                                 <thead class="tc vm">

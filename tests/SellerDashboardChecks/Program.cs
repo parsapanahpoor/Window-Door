@@ -92,11 +92,12 @@ builder.Services.AddScoped(provider =>
         {
             MarketPersonalsInfoState = MarketPersonalsInfoState.ActiveMarketAccount
         }),
+        nameof(ISellerService.HasMarketStateForPayAccountCharge) => Task.FromResult(fixture is "accepted" or "accepted-free"),
         nameof(ISellerService.FillMarketChargeInfoViewModel) => Task.FromResult<MarketChargeInfoViewModel?>(new MarketChargeInfoViewModel
         {
             marketId = 1,
             MarketName = "فروشگاه نمونه",
-            ChargePrice = 120000,
+            ChargePrice = fixture == "accepted-free" ? 0 : 120000,
             MarketPersonalsInfoState = MarketPersonalsInfoState.AcceptedPersonalInformation
         }),
         nameof(ISellerService.UpdateSellerPersonalInfoFromSellerPanel) => Task.FromResult(fixture == "invalid-profile-image" ? UpdateSellerPersonalInfoResul.ImagesNotFound : UpdateSellerPersonalInfoResul.Success),
@@ -856,15 +857,44 @@ await Assertions.Expect(page.Locator(".seller-wizard-note")).ToContainTextAsync(
 var normalSave = page.Locator(".seller-profile-save");
 await Assertions.Expect(normalSave).ToBeVisibleAsync();
 await Assertions.Expect(normalSave).ToHaveTextAsync("ذخیرهٔ تغییرات");
+var normalSaveDialog = page.Locator("#sellerSaveChangesModal");
+var ordinaryPosts = 0;
+void CountOrdinaryPosts(object? sender, Microsoft.Playwright.IRequest request)
+{
+    if (request.Method == "POST" && request.Url.Contains("UpdateSellerPersonlInfo", StringComparison.OrdinalIgnoreCase))
+        ordinaryPosts++;
+}
+page.Request += CountOrdinaryPosts;
+foreach (var step in new[] { "info", "links", "samples" })
+{
+    await page.Locator($"[data-wizard-target='{step}']").ClickAsync();
+    await Assertions.Expect(normalSave).ToBeVisibleAsync();
+    await normalSave.ClickAsync();
+    await Assertions.Expect(normalSaveDialog).ToBeVisibleAsync();
+    await normalSaveDialog.GetByRole(AriaRole.Button, new() { Name = "انصراف" }).ClickAsync();
+    await Assertions.Expect(normalSaveDialog).ToBeHiddenAsync();
+}
+Require(ordinaryPosts == 0, "ordinary save cancel never sends a profile POST");
 await normalSave.ClickAsync();
-await Assertions.Expect(page).ToHaveURLAsync(ownerProfilePath);
+await normalSaveDialog.GetByRole(AriaRole.Button, new() { Name = "تأیید و ذخیره" }).ClickAsync();
 await Assertions.Expect(page.Locator(".seller-operation-notices")).ToContainTextAsync("تغییرات اطلاعات فروشگاه ذخیره شد");
+Require(ordinaryPosts == 1, "confirmed ordinary save sends exactly one profile POST");
+page.Request -= CountOrdinaryPosts;
 Require(!(await page.Locator(".seller-operation-notices").InnerHTMLAsync()).Contains("پرونده برای بررسی"),
     "normal save for an active/approved store does not send final review submission");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 var chargeInfoResponse = await page.GotoAsync(new Uri(baseUrl, "/Seller/SellerPersonalInfo/MarketChargeInformation").AbsoluteUri);
 Require(chargeInfoResponse?.Status == 200, "charge information route renders without starting payment");
+await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "پرداخت و فعال‌سازی" })).ToBeVisibleAsync();
+await Assertions.Expect(page.GetByText("۳۰ روز", new() { Exact = true })).ToBeVisibleAsync();
+await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted-free" });
+await page.ReloadAsync();
+await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "فعال‌سازی رایگان" })).ToBeVisibleAsync();
+await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted-not-eligible" });
+await page.ReloadAsync();
+await Assertions.Expect(page.Locator("a[href$='/BankPay']")).ToHaveCountAsync(0);
+await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 Require(page.Url.EndsWith("/Seller/SellerPersonalInfo/MarketChargeInformation", StringComparison.OrdinalIgnoreCase),
     "charge information navigation stays on the information page");
 

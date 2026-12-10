@@ -6,6 +6,7 @@ using Kavenegar.Core.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Window.Application.Services.Interfaces;
+using Window.Application.Services.Services;
 
 namespace Window.Application.Services.Implementation
 {
@@ -31,7 +32,8 @@ namespace Window.Application.Services.Implementation
                 return null;
             }
 
-            var adminTemplate = new[] { "SellerRegisteredAdmin", "SellerReviewRequestedAdmin" }
+            var useToken20 = string.Equals(template, _configuration["SmsNotifications:SellerInformationStatusChanged:Template"]?.Trim()
+                ?? SmsNotificationQueue.SellerStatusTemplate, StringComparison.Ordinal) || new[] { "SellerRegisteredAdmin", "SellerReviewRequestedAdmin" }
                 .Select(kind => _configuration[$"SmsNotifications:{kind}:Template"]?.Trim())
                 .Any(name => !string.IsNullOrEmpty(name) && name != "Register" &&
                     string.Equals(name, template, StringComparison.Ordinal));
@@ -43,8 +45,8 @@ namespace Window.Application.Services.Implementation
                 ["template"] = template,
                 ["type"] = "sms"
             };
-            // Admin templates use the provider's multiword token. Keep OTP/reminder contracts intact.
-            parameters[adminTemplate ? "token20" : "token2"] = adminTemplate ? FormatStoreName(token2) : token2;
+            // Status and admin templates use the provider's multiword token. Keep OTP/reminder contracts intact.
+            parameters[useToken20 ? "token20" : "token2"] = useToken20 ? FormatStoreName(token2) : token2;
             using var form = new FormUrlEncodedContent(parameters);
 
             try

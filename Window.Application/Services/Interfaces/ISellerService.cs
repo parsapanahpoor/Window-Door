@@ -23,6 +23,7 @@ namespace Window.Application.Services.Interfaces
 
         Task<bool> ChargeUserWallet(ulong userId, int price);
 
+        Task<bool> HasCompletedFirstMonthAsync(ulong marketId, ulong userId);
         Task<bool> ChargeAccount(ulong marketId, ulong userId);
 
         Task<Market?> GetMarketByUserId(ulong userId);
