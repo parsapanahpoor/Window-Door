@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -66,6 +66,7 @@ namespace Window.Web.Areas.Admin.Controllers
             if (market == null) return NotFound();
 
             ViewBag.marketId = market.Id;
+            ViewData["ReviewMarket"] = market;
 
             #endregion
 
@@ -86,7 +87,7 @@ namespace Window.Web.Areas.Admin.Controllers
             return View(model);
         }
 
-        [HttpPost]
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> SellerPersonalInfoDetail(ListOfPersonalInfoViewModel model , ulong marketId)
         {
             #region Get market 
@@ -97,9 +98,19 @@ namespace Window.Web.Areas.Admin.Controllers
 
             #endregion
 
-            #region Change State Market From Admin Panel 
 
-            var res = await _sellerService.ChangeMarketStateFromAdminPanel(model, marketId);
+
+            model.RequirePendingReview = false;
+            var validDecision = Request.Form.ContainsKey(nameof(model.MarketPersonalsInfoState))
+                && (!ModelState.TryGetValue(nameof(model.MarketPersonalsInfoState), out var decisionState) || decisionState.Errors.Count == 0)
+                && model.ExpectedMarketState.HasValue
+                && Enum.IsDefined(model.ExpectedMarketState.Value);
+            var validTariff = Request.Form.ContainsKey(nameof(model.ActivationTariff))
+                && (!ModelState.TryGetValue(nameof(model.ActivationTariff), out var tariffState) || tariffState.Errors.Count == 0);
+            var validCycle = !ModelState.TryGetValue(nameof(model.ExpectedReviewCycle), out var cycleState)
+                || cycleState.Errors.Count == 0;
+            var res = validDecision && validTariff && validCycle
+                && await _sellerService.ChangeMarketStateFromAdminPanel(model, marketId);
 
             if (res == true)
             {
@@ -107,18 +118,8 @@ namespace Window.Web.Areas.Admin.Controllers
                 return RedirectToAction(nameof(ListOfSellersPersonalInfos));
             }
 
-            #region Fill Model 
-
-            var viewModel = await _sellerService.FillListOfPersonalInfoViewModel(market.UserId);
-
-            #endregion
-
-            ViewBag.marketId = market.Id;
-
-            TempData[ErrorMessage] = "عملیات باشکست مواجه شده است.";
-            return View(viewModel);
-
-            #endregion
+            TempData[ErrorMessage] = "وضعیت ذخیره نشد. آخرین وضعیت پرونده، اشتراک، مبلغ و دلیل اصلاح را بررسی کنید. برای فعال‌سازی ماه اول از گزینهٔ تأیید مدارک استفاده کنید.";
+            return RedirectToAction(nameof(SellerPersonalInfoDetail), new { id = marketId });
         }
 
         #endregion

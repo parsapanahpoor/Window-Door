@@ -1,0 +1,2 @@
+# UX-03 Seller charge action
+The charge page presents one state-specific message and uses the existing server payment eligibility check for action visibility. Zero tariff displays free activation; positive tariff displays payment and activation, amount in rial and the existing 30-day duration. Incomplete, rejected and pending profiles do not offer payment. Payment processing and renewal policy remain separate work.

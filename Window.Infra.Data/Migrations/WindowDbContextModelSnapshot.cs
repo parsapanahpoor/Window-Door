@@ -1045,6 +1045,17 @@ namespace Window.Infra.Data.Migrations
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("FirstMonthAuthority")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("FirstMonthPaymentReference")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int?>("FirstMonthTariff")
+                        .HasColumnType("int");
+
                     b.Property<bool>("IsDelete")
                         .HasColumnType("bit");
 
@@ -2721,6 +2732,9 @@ namespace Window.Infra.Data.Migrations
                     b.Property<string>("SMSForDisActiveFromToday")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("SellerFirstMonthTariff")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 

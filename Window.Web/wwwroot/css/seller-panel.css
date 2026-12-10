@@ -1506,3 +1506,17 @@ body.seller-shell {
         grid-template-columns: minmax(72px, 34%) minmax(0, 1fr);
     }
 }
+
+/* Center the save confirmation while preserving Bootstrap's hidden state. */
+#sellerSaveChangesModal.in {
+    display: flex !important;
+    padding: 16px;
+    overflow-y: auto;
+}
+
+#sellerSaveChangesModal .modal-dialog {
+    width: 100%;
+    max-width: 600px;
+    margin: auto;
+    flex-shrink: 0;
+}

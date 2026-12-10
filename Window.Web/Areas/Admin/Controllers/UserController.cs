@@ -6,6 +6,9 @@ using Window.Domain.ViewModels.Admin.Wallet;
 using Window.Domain.ViewModels.User;
 using Window.Web.HttpManager;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using System.Security.Claims;
 using Microsoft.Extensions.Localization;
 
 namespace Window.Web.Areas.Admin.Controllers
@@ -40,6 +43,29 @@ namespace Window.Web.Areas.Admin.Controllers
         }
 
         #endregion
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> LoginWithUser(ulong userId, [FromServices] ILogger<UserController> logger)
+        {
+            var user = await _userService.GetUserById(userId);
+            if (user is null || user.IsDelete || user.IsBan || !user.IsMobileConfirm)
+            {
+                TempData[ErrorMessage] = "این حساب برای ورود در دسترس نیست.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            var administratorId = User.GetUserId();
+            var identity = new ClaimsIdentity(
+                new[] { new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()) },
+                CookieAuthenticationDefaults.AuthenticationScheme);
+
+            await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
+                new ClaimsPrincipal(identity), new AuthenticationProperties { IsPersistent = false });
+
+            logger.LogInformation("Administrator {AdministratorId} switched to user {TargetUserId}.",
+                administratorId, user.Id);
+            return RedirectToAction("Index", "Home", new { area = "" });
+        }
 
         #region User Profile
 
