@@ -176,76 +176,46 @@ namespace Window.Application.Services.Services
 
         public async Task<bool> ChargeAccount(ulong marketId, ulong userId)
         {
-            #region Get MArket 
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await SellerFirstMonth.LockAsync(_context, marketId);
 
-            var market = await GetMarketByMarketId(marketId);
+            var market = await _context.Market.SingleOrDefaultAsync(item => item.Id == marketId && !item.IsDelete);
             if (market == null) return false;
 
-            #endregion
+            await _context.Entry(market).ReloadAsync();
+            if (market.IsDelete || market.UserId != userId) return false;
 
-            #region Get User Last Charge 
+            var profile = await _context.MarketPersonalInfo
+                .Where(item => !item.IsDelete && item.MarketId == market.Id && item.UserId == market.UserId)
+                .OrderByDescending(item => item.Id)
+                .FirstOrDefaultAsync();
+            if (profile == null) return false;
 
-            var lastCharge = await _context.MarketChargeInfo.Where(p => !p.IsDelete && p.MarketId == market.Id)
-                                    .OrderByDescending(p => p.CreateDate).FirstOrDefaultAsync();
+            var lastCharge = await _context.MarketChargeInfo
+                .Where(item => !item.IsDelete && item.MarketId == market.Id)
+                .OrderByDescending(item => item.CreateDate)
+                .ThenByDescending(item => item.Id)
+                .FirstOrDefaultAsync();
 
-            #endregion
-
-            //For The First Time 
-            if (lastCharge == null)
+            var now = DateTime.Now;
+            var startsAt = lastCharge?.EndDate ?? now;
+            _context.MarketChargeInfo.Add(new MarketChargeInfo
             {
-                #region Add Record For Charge Information 
-
-                MarketChargeInfo charge = new MarketChargeInfo()
-                {
-                    CreateDate = DateTime.Now,
-                    CurrentAccountCharge = true,
-                    EndDate = DateTime.Now.AddDays(30),
-                    StartDate = DateTime.Now,
-                    IsDelete = false,
-                    MarketId = market.Id,
-                    Price = market.ActivationTariff,
-                    UserId = userId
-                };
-
-                await _context.MarketChargeInfo.AddAsync(charge);
-                await _context.SaveChangesAsync();
-
-                #endregion
-            }
-
-            //For The Seconde Time 
-            else
-            {
-                #region Add Record For Charge Information 
-
-                MarketChargeInfo charge = new MarketChargeInfo()
-                {
-                    CreateDate = DateTime.Now,
-                    CurrentAccountCharge = true,
-                    EndDate = lastCharge.EndDate.AddDays(30),
-                    StartDate = lastCharge.EndDate,
-                    IsDelete = false,
-                    MarketId = market.Id,
-                    Price = market.ActivationTariff,
-                    UserId = userId
-                };
-
-                await _context.MarketChargeInfo.AddAsync(charge);
-                await _context.SaveChangesAsync();
-
-                #endregion
-            }
-
-            #region Update Market State 
+                MarketId = market.Id,
+                UserId = market.UserId,
+                CreateDate = now,
+                StartDate = startsAt,
+                EndDate = startsAt.AddDays(30),
+                CurrentAccountCharge = true,
+                Price = market.ActivationTariff
+            });
 
             market.MarketPersonalsInfoState = MarketPersonalsInfoState.ActiveMarketAccount;
             market.ActivationTariff = 0;
+            profile.MarketPersonalsInfoState = MarketPersonalsInfoState.ActiveMarketAccount;
 
-            _context.Market.Update(market);
             await _context.SaveChangesAsync();
-
-            #endregion
-
+            await transaction.CommitAsync();
             return true;
         }
 
