@@ -38,8 +38,3 @@ jobs:
 
       - name: Check seller dashboard and language in a browser
         run: dotnet run --no-build --project tests/SellerDashboardChecks -c Release
-
-      - name: Check payment rollback and replay on isolated LocalDB
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 45
-        shell: pwsh
-        run: dotnet run --project tests/SmsLoginChecks -c Release -- '(localdb)\MSSQLLocalDB' db-only
