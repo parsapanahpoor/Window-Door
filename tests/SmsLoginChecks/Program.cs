@@ -1977,6 +1977,65 @@ try
                     "Market and profile are both activated");
             }
             Console.WriteLine("PASS: zero-tariff approval activates once and creates one free period.");
+            var inactiveState = MarketPersonalsInfoState.DisAcctiveMarketAccount;
+            await using (var expiredDb = new WindowDbContext(options))
+            {
+                var store = await expiredDb.Market.SingleAsync(item => item.Id == initialMarket.Id);
+                var profile = await expiredDb.MarketPersonalInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                store.MarketPersonalsInfoState = profile.MarketPersonalsInfoState = inactiveState;
+                store.ActivationTariff = 1500;
+                await expiredDb.SaveChangesAsync();
+            }
+
+            var chargeFailure = new FailAfterLegacyChargeSaveInterceptor();
+            var failingChargeOptions = new DbContextOptionsBuilder<WindowDbContext>()
+                .UseSqlServer(connection)
+                .AddInterceptors(chargeFailure)
+                .Options;
+            await using (var failingChargeDb = new WindowDbContext(failingChargeOptions))
+            {
+                var service = new SellerService(failingChargeDb, null!, null!, sender);
+                try
+                {
+                    await service.ChargeAccount(initialMarket.Id, initialOwner.Id);
+                    throw new InvalidOperationException("The legacy charge should have failed");
+                }
+                catch (InvalidOperationException ex) when (ex.Message == FailAfterLegacyChargeSaveInterceptor.Failure)
+                {
+                    Check(chargeFailure.Executed, "Failure was injected after writing the legacy charge");
+                }
+            }
+
+            await using (var rolledBackDb = new WindowDbContext(options))
+            {
+                var store = await rolledBackDb.Market.SingleAsync(item => item.Id == initialMarket.Id);
+                var profile = await rolledBackDb.MarketPersonalInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                Check(store.MarketPersonalsInfoState == inactiveState && profile.MarketPersonalsInfoState == inactiveState
+                    && store.ActivationTariff == 1500, "Failed legacy charge rolls back both states and the tariff");
+                Check(await rolledBackDb.MarketChargeInfo.CountAsync(item => item.MarketId == initialMarket.Id && !item.IsDelete) == 1,
+                    "Failed legacy charge leaves no new period");
+            }
+
+            await using (var renewalDb = new WindowDbContext(options))
+            {
+                var service = new SellerService(renewalDb, null!, null!, sender);
+                Check(await service.ChargeAccount(initialMarket.Id, initialOwner.Id), "Legacy renewal succeeds after rollback");
+            }
+            await using (var renewedDb = new WindowDbContext(options))
+            {
+                var store = await renewedDb.Market.SingleAsync(item => item.Id == initialMarket.Id);
+                var profile = await renewedDb.MarketPersonalInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                var periods = await renewedDb.MarketChargeInfo.Where(item => item.MarketId == initialMarket.Id && !item.IsDelete)
+                    .OrderBy(item => item.StartDate).ToListAsync();
+                Check(store.MarketPersonalsInfoState == MarketPersonalsInfoState.ActiveMarketAccount
+                    && profile.MarketPersonalsInfoState == store.MarketPersonalsInfoState && store.ActivationTariff == 0,
+                    "Legacy renewal activates both records and clears the tariff");
+                Check(periods.Count == 2 && periods[1].StartDate == periods[0].EndDate
+                    && periods[1].EndDate == periods[1].StartDate.AddDays(30) && periods[1].Price == 1500,
+                    "Legacy renewal saves one 30-day period at the original tariff");
+            }
+            Console.WriteLine("PASS: legacy charge keeps store and profile states in sync and rolls back on failure.");
+
             foreach (var payBeforeApproval in new[] { true, false })
             {
                 var paymentOwner = CreateUser(payBeforeApproval ? "09100001951" : "09100001952", legacyPassword, confirmed: true);
@@ -2769,6 +2828,19 @@ sealed class TestClock : TimeProvider
     private DateTimeOffset _now = DateTimeOffset.UtcNow;
     public override DateTimeOffset GetUtcNow() => _now;
     public void Advance(TimeSpan duration) => _now += duration;
+}
+
+sealed class FailAfterLegacyChargeSaveInterceptor : SaveChangesInterceptor
+{
+    public const string Failure = "injected failure after writing the legacy charge";
+    public bool Executed { get; private set; }
+
+    public override ValueTask<int> SavedChangesAsync(
+        SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+    {
+        Executed = true;
+        throw new InvalidOperationException(Failure);
+    }
 }
 
 sealed class FailOutboxSaveInterceptor : SaveChangesInterceptor
