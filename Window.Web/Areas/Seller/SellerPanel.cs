@@ -58,7 +58,7 @@ public sealed record SellerPanel(User User, IReadOnlyList<SellerNotice> Notices,
         => new("Store information saved", "Store status short saved", "review", "fa-check");
 
     public static SellerPanel Create(User user, string? state, bool isMaster, ITempDataDictionary tempData,
-        StoreProfileProgress? storeProgress = null, SellerStatusSummary? statusSummary = null)
+        StoreProfileProgress? storeProgress = null, SellerStatusSummary? statusSummary = null, string? marketName = null)
     {
         var profile = new SellerLink("Account", "EditProfile", "Edit profile", "fa-user");
         var store = new SellerLink("SellerPersonalInfo", "PageOfManageSellerInformation", "Store information", "fa-cog");
@@ -92,7 +92,7 @@ public sealed record SellerPanel(User User, IReadOnlyList<SellerNotice> Notices,
         }
         if (accountNotice != null && (state != "NewUser" || !notices.Any(notice => notice.Progress != null)))
             notices.Add(accountNotice);
-        if (string.IsNullOrWhiteSpace(user.ShopName))
+        if (isMaster && string.IsNullOrWhiteSpace(marketName))
             notices.Add(new(SellerNoticeLevel.Warning, "Add your store name",
                 "Enter your store name in your profile so customers can see it.", Action: profile));
 
