@@ -40,6 +40,6 @@ jobs:
         run: dotnet run --no-build --project tests/SellerDashboardChecks -c Release
 
       - name: Check subscription dates on isolated LocalDB
-        if: github.head_ref == 'codex/fix/sub-01-subscription-coverage'
+        if: ${{ !cancelled() && github.head_ref == 'codex/fix/sub-01-subscription-coverage' }}
         shell: pwsh
         run: dotnet run --project tests/SmsLoginChecks -c Release -- '(localdb)\MSSQLLocalDB' db-only
