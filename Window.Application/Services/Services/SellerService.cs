@@ -185,13 +185,22 @@ namespace Window.Application.Services.Services
             await _context.Entry(market).ReloadAsync();
             if (market.IsDelete || market.UserId != userId) return false;
 
-            var profile = await _context.MarketPersonalInfo
+            if (!await StageLegacyChargeAsync(_context, market, market.ActivationTariff)) return false;
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return true;
+        }
+
+        // The caller must hold the market lock and commit the charge with its other writes.
+        internal static async Task<bool> StageLegacyChargeAsync(WindowDbContext db, Market market, int amount)
+        {
+            var profile = await db.MarketPersonalInfo
                 .Where(item => !item.IsDelete && item.MarketId == market.Id && item.UserId == market.UserId)
                 .OrderByDescending(item => item.Id)
                 .FirstOrDefaultAsync();
             if (profile == null) return false;
 
-            var lastCharge = await _context.MarketChargeInfo
+            var lastCharge = await db.MarketChargeInfo
                 .Where(item => !item.IsDelete && item.MarketId == market.Id)
                 .OrderByDescending(item => item.CreateDate)
                 .ThenByDescending(item => item.Id)
@@ -199,7 +208,7 @@ namespace Window.Application.Services.Services
 
             var now = DateTime.Now;
             var startsAt = lastCharge?.EndDate ?? now;
-            _context.MarketChargeInfo.Add(new MarketChargeInfo
+            db.MarketChargeInfo.Add(new MarketChargeInfo
             {
                 MarketId = market.Id,
                 UserId = market.UserId,
@@ -207,15 +216,13 @@ namespace Window.Application.Services.Services
                 StartDate = startsAt,
                 EndDate = startsAt.AddDays(30),
                 CurrentAccountCharge = true,
-                Price = market.ActivationTariff
+                Price = amount
             });
 
             market.MarketPersonalsInfoState = MarketPersonalsInfoState.ActiveMarketAccount;
             market.ActivationTariff = 0;
             profile.MarketPersonalsInfoState = MarketPersonalsInfoState.ActiveMarketAccount;
 
-            await _context.SaveChangesAsync();
-            await transaction.CommitAsync();
             return true;
         }
 
