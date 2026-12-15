@@ -41,9 +41,11 @@
             <dt>مدت دوره</dt>
             <dd>۳۰ روز</dd>
         </dl>
-        <a asp-action="BankPay" class="btn btn-primary">
+        <form asp-action="BankPay" method="post">
+            <button type="submit" class="btn btn-primary">
             @(Model.ChargePrice == 0 ? "فعال‌سازی رایگان" : "پرداخت و فعال‌سازی")
-        </a>
+            </button>
+        </form>
     }
     else
     {
