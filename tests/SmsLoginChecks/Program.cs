@@ -2036,6 +2036,78 @@ try
             }
             Console.WriteLine("PASS: legacy charge keeps store and profile states in sync and rolls back on failure.");
 
+            await using (var quoteDb = new WindowDbContext(options))
+            {
+                var store = await quoteDb.Market.SingleAsync(item => item.Id == initialMarket.Id);
+                var profile = await quoteDb.MarketPersonalInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                store.MarketPersonalsInfoState = profile.MarketPersonalsInfoState = inactiveState;
+                store.ActivationTariff = 2500;
+                foreach (var period in await quoteDb.MarketChargeInfo.Where(item => item.MarketId == initialMarket.Id).ToListAsync())
+                    period.CurrentAccountCharge = false;
+                quoteDb.MarketUser.Add(new MarketUsers { UserId = initialOwner.Id, MarketId = initialMarket.Id, RoleId = 4 });
+                await quoteDb.SaveChangesAsync();
+            }
+
+            const string renewalAuthority = "TSTSELLERRENEWAL";
+            using (var handler = new OfflineFirstMonthGateway(2500, renewalAuthority))
+            using (var client = new HttpClient(handler))
+            {
+                await using (var quoteDb = new WindowDbContext(options))
+                {
+                    var quote = await new SellerRenewalPayment(quoteDb, client).BeginAsync(initialOwner.Id, default);
+                    Check(quote.GatewayUrl?.EndsWith(renewalAuthority, StringComparison.Ordinal) == true,
+                        "Renewal creates a quote before redirecting");
+                }
+
+                handler.Settle = true;
+                var failure = new FailAfterLegacyChargeSaveInterceptor();
+                var failingOptions = new DbContextOptionsBuilder<WindowDbContext>().UseSqlServer(connection)
+                    .AddInterceptors(failure).Options;
+                await using (var failureDb = new WindowDbContext(failingOptions))
+                {
+                    var payment = new SellerRenewalPayment(failureDb, client);
+                    Check(await payment.VerifyAsync(initialMarket.Id, initialOwner.Id + 1, renewalAuthority, default) is null,
+                        "Renewal rejects verification by a different owner");
+                    try
+                    {
+                        await payment.VerifyAsync(initialMarket.Id, initialOwner.Id, renewalAuthority, default);
+                        throw new InvalidOperationException("The renewal settlement should have failed");
+                    }
+                    catch (InvalidOperationException ex) when (ex.Message == FailAfterLegacyChargeSaveInterceptor.Failure)
+                    {
+                        Check(failure.Executed, "Failure was injected after writing settlement");
+                    }
+                }
+
+                await using (var rollbackDb = new WindowDbContext(options))
+                {
+                    Check(await rollbackDb.MarketChargeInfo.CountAsync(item => item.MarketId == initialMarket.Id) == 2,
+                        "Failed settlement leaves no extra renewal period");
+                    Check(!await rollbackDb.Wallets.AnyAsync(item => item.UserId == initialOwner.Id && item.IsFinally),
+                        "Failed settlement leaves no finalized financial entries");
+                }
+
+                handler.AlreadyVerified = true;
+                await using (var retryDb = new WindowDbContext(options))
+                {
+                    var payment = new SellerRenewalPayment(retryDb, client);
+                    Check(await payment.VerifyAsync(initialMarket.Id, initialOwner.Id, renewalAuthority, default) == "987654",
+                        "Renewal recovers a gateway payment already verified before rollback");
+                }
+                await using (var replayDb = new WindowDbContext(options))
+                {
+                    Check(await new SellerRenewalPayment(replayDb, client)
+                        .VerifyAsync(initialMarket.Id, initialOwner.Id, renewalAuthority, default) == "987654",
+                        "Duplicate callback returns the original receipt");
+                    Check(handler.Requests == 1 && handler.Verifications == 2,
+                        "Replay does not contact the gateway again");
+                    Check(await replayDb.MarketChargeInfo.CountAsync(item => item.MarketId == initialMarket.Id) == 3,
+                        "Gateway retries create exactly one additional period");
+                    Check(await replayDb.Wallets.CountAsync(item => item.UserId == initialOwner.Id && item.IsFinally && item.Price == 2500) == 2,
+                        "Gateway retries finalize one deposit and one matching withdrawal");
+                }
+            }
+
             foreach (var payBeforeApproval in new[] { true, false })
             {
                 var paymentOwner = CreateUser(payBeforeApproval ? "09100001951" : "09100001952", legacyPassword, confirmed: true);
@@ -2906,10 +2978,11 @@ sealed class OfflineSms : ISMSService
     public Task<SendResult?> SendSimpleSMS(string receptor, string message) => throw new NotSupportedException();
 }
 
-sealed class OfflineFirstMonthGateway(int amount) : HttpMessageHandler
+sealed class OfflineFirstMonthGateway(int amount, string authority = "TSTSELLERFIRSTMONTH") : HttpMessageHandler
 {
     public const string Authority = "TSTSELLERFIRSTMONTH";
     public bool Settle { get; set; }
+    public bool AlreadyVerified { get; set; }
     public int Requests { get; private set; }
     public int Verifications { get; private set; }
 
@@ -2922,12 +2995,12 @@ sealed class OfflineFirstMonthGateway(int amount) : HttpMessageHandler
         if (request.RequestUri!.AbsolutePath.EndsWith("/request.json", StringComparison.Ordinal))
         {
             Requests++;
-            response.Content = new StringContent("{\"data\":{\"code\":100,\"authority\":\"" + Authority + "\"}}");
+            response.Content = new StringContent("{\"data\":{\"code\":100,\"authority\":\"" + authority + "\"}}");
         }
         else
         {
             Verifications++;
-            response.Content = new StringContent(Settle ? "{\"data\":{\"code\":100,\"ref_id\":987654}}" : "{\"data\":[],\"errors\":{\"code\":-51}}");
+            response.Content = new StringContent(Settle ? (AlreadyVerified ? "{\"data\":{\"code\":101,\"ref_id\":987654}}" : "{\"data\":{\"code\":100,\"ref_id\":987654}}") : "{\"data\":[],\"errors\":{\"code\":-51}}");
         }
         return response;
     }
