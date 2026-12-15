@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Localization;
 using Window.Web.Areas.Seller.Controllers;
 using Window.Application.Security;
+using Window.Application.Services.Interfaces;
 
 namespace Window.Web.Areas.Seller.Controllers;
 
@@ -27,21 +28,29 @@ public class AccountController : SellerBaseController
 
     #region Edit Profile
 
-    public async Task<IActionResult> EditProfile()
+    public async Task<IActionResult> EditProfile([FromServices] IMarketService markets)
     {
-        var userProfile = (await _userService.GetUserProfileForEditAsync(User.GetUserId()))!;
+        var userId = User.GetUserId();
+        var userProfile = await _userService.GetUserProfileForEditAsync(userId);
+        if (userProfile == null) return NotFound();
+
+        var market = await markets.GetMarketByUserId(userId);
+        ViewData["CanEditMarketName"] = market != null;
+        userProfile.ShopName = market?.MarketName;
         return View(userProfile);
     }
 
-    [HttpPost]
-    public async Task<IActionResult> EditProfile(EditProfileViewModel model)
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditProfile(EditProfileViewModel model, [FromServices] IMarketService markets)
     {
+        var userId = User.GetUserId();
+        ViewData["CanEditMarketName"] = await markets.GetMarketByUserId(userId) != null;
         if (!ModelState.IsValid)
         {
             return View(model);
         }
 
-        var result = await _userService.EditProfileAsync(User.GetUserId(), model);
+        var result = await _userService.EditProfileAsync(userId, model, useMarketName: true);
 
         switch (result)
         {
@@ -53,6 +62,10 @@ public class AccountController : SellerBaseController
             case EditProfileResponse.UserNotFound:
                 TempData[SwalError] = _localizer["Your account not found, please re login"].Value;
                 break;
+
+            case EditProfileResponse.InvalidStoreName:
+                ModelState.AddModelError(nameof(model.ShopName), "نام فروشگاه باید بین ۳ تا ۱۰۰ نویسه باشد.");
+                return View(model);
 
             case EditProfileResponse.ImageIsNotValid:
                 TempData[SwalError] = _localizer["Uploaded image is not valid, please select another image"].Value;
