@@ -2060,10 +2060,10 @@ try
                 }
 
                 handler.Settle = true;
-                var failure = new FailAfterLegacyChargeSaveInterceptor();
-                var failingOptions = new DbContextOptionsBuilder<WindowDbContext>().UseSqlServer(connection)
-                    .AddInterceptors(failure).Options;
-                await using (var failureDb = new WindowDbContext(failingOptions))
+                var renewalFailure = new FailAfterLegacyChargeSaveInterceptor();
+                var failingRenewalOptions = new DbContextOptionsBuilder<WindowDbContext>().UseSqlServer(connection)
+                    .AddInterceptors(renewalFailure).Options;
+                await using (var failureDb = new WindowDbContext(failingRenewalOptions))
                 {
                     var payment = new SellerRenewalPayment(failureDb, client);
                     Check(await payment.VerifyAsync(initialMarket.Id, initialOwner.Id + 1, renewalAuthority, default) is null,
@@ -2075,7 +2075,7 @@ try
                     }
                     catch (InvalidOperationException ex) when (ex.Message == FailAfterLegacyChargeSaveInterceptor.Failure)
                     {
-                        Check(failure.Executed, "Failure was injected after writing settlement");
+                        Check(renewalFailure.Executed, "Failure was injected after writing settlement");
                     }
                 }
 
