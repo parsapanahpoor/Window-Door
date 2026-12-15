@@ -202,12 +202,12 @@ namespace Window.Application.Services.Services
 
             var lastCharge = await db.MarketChargeInfo
                 .Where(item => !item.IsDelete && item.MarketId == market.Id)
-                .OrderByDescending(item => item.CreateDate)
+                .OrderByDescending(item => item.EndDate)
                 .ThenByDescending(item => item.Id)
                 .FirstOrDefaultAsync();
 
             var now = DateTime.Now;
-            var startsAt = lastCharge?.EndDate ?? now;
+            var startsAt = lastCharge is not null && lastCharge.EndDate > now ? lastCharge.EndDate : now;
             db.MarketChargeInfo.Add(new MarketChargeInfo
             {
                 MarketId = market.Id,
@@ -390,23 +390,15 @@ namespace Window.Application.Services.Services
                 MarketPersonalsInfoState = market.MarketPersonalsInfoState,
             };
 
-            #region Day Of Charge
+            model.ChargeEndsAt = await _context.MarketChargeInfo.AsNoTracking()
+                .Where(item => item.MarketId == market.Id && !item.IsDelete)
+                .OrderByDescending(item => item.EndDate)
+                .Select(item => (DateTime?)item.EndDate)
+                .FirstOrDefaultAsync();
 
-            var charge = await _context.MarketChargeInfo.FirstOrDefaultAsync(p => p.MarketId == market.Id && !p.IsDelete && p.CurrentAccountCharge);
+            if (model.ChargeEndsAt is { } endsAt)
+                model.DaysOfCharge = Math.Max(0, (int)Math.Ceiling((endsAt - DateTime.Now).TotalDays));
 
-            if (charge != null)
-            {
-                if (DateTime.Now.DayOfYear >= charge.EndDate.DayOfYear)
-                {
-                    model.DaysOfCharge = charge.EndDate.DayOfYear + (365 - DateTime.Now.DayOfYear);
-                }
-                else
-                {
-                    model.DaysOfCharge = charge.EndDate.DayOfYear - DateTime.Now.DayOfYear;
-                }
-            }
-
-            #endregion
 
             #endregion
 
