@@ -685,6 +685,11 @@ public class SellerPersonalInfoController : SellerBaseController
 
             //Update Market State 
             var result = await _sellerService.ChargeAccount(market.Id, User.GetUserId());
+            if (!result)
+            {
+                TempData[ErrorMessage] = "فعال‌سازی حساب فروشگاه انجام نشد.";
+                return RedirectToAction(nameof(MarketChargeInformation));
+            }
 
             return RedirectToAction("Index" , "Home" , new { area = "Seller" });
         }
@@ -793,6 +798,8 @@ public class SellerPersonalInfoController : SellerBaseController
                     {
                         //Update Market State 
                         var result = await _sellerService.ChargeAccount(id, User.GetUserId());
+                        if (!result)
+                            return RedirectToAction("PaymentResult", "Payment", new { IsSuccess = false, refId = refid });
 
                         await _walletService.UpdateWalletAndCalculateUserBalanceAfterBankingPayment(wallet);
 
