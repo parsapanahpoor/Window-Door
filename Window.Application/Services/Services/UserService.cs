@@ -682,7 +682,7 @@ namespace Window.Application.Services
 
         }
 
-        public async Task<EditProfileResponse> EditProfileAsync(ulong userId, EditProfileViewModel model)
+        public async Task<EditProfileResponse> EditProfileAsync(ulong userId, EditProfileViewModel model, bool useMarketName = false)
         {
             var user = await _userRepository.GetUserById(userId);
 
@@ -690,6 +690,12 @@ namespace Window.Application.Services
             {
                 return EditProfileResponse.UserNotFound;
             }
+
+            var market = useMarketName
+                ? await _context.Market.FirstOrDefaultAsync(item => item.UserId == userId && !item.IsDelete)
+                : null;
+            if (market != null && !_marketService.IsValidMarketName(model.ShopName))
+                return EditProfileResponse.InvalidStoreName;
 
             #region Avatar
 
@@ -711,7 +717,10 @@ namespace Window.Application.Services
 
             user.Username = model.Username;
             user.Mobile = model.Mobile;
-            user.ShopName = model.ShopName;
+            if (market != null)
+                market.MarketName = model.ShopName!.Trim();
+            else if (!useMarketName && model.ShopName != null)
+                user.ShopName = model.ShopName;
 
             #endregion
 
