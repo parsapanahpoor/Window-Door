@@ -136,6 +136,40 @@ try
             Check(storedMarket.MarketPersonalsInfoState == previousMarketState && storedCharge.CurrentAccountCharge == previousChargeState,
                 "reading the summary does not normalize or modify market and charge state");
 
+            // ACC-01: use the real service and SQL Server, not a mocked subscription result.
+            var contract = new Window.Domain.Entities.Contract.RequestForContract
+            {
+                UserId = summaryEmployee.Id, SellerId = summaryOwner.Id,
+                RequestForContractType = Window.Domain.Enums.RequestForContract.RequestForContractType.Waiting
+            };
+            summaryDb.RequestForContracts.Add(contract);
+            await summaryDb.SaveChangesAsync();
+            var contracts = new ContractService(summaryDb);
+            Check(await contracts.AcceptRequestFromSeller(contract.Id, summaryOwner.Id) == ContractAcceptanceResult.SubscriptionRequired,
+                "ACC-01 expired coverage blocks acceptance even with stale active market status");
+            Check((await verifyDb.RequestForContracts.AsNoTracking().SingleAsync(x => x.Id == contract.Id)).RequestForContractType
+                == Window.Domain.Enums.RequestForContract.RequestForContractType.Waiting,
+                "ACC-01 blocked acceptance leaves persisted contract unchanged");
+            summaryCharge.StartDate = summaryNow.AddDays(1);
+            summaryCharge.EndDate = summaryNow.AddDays(31);
+            await summaryDb.SaveChangesAsync();
+            Check(await contracts.AcceptRequestFromSeller(contract.Id, summaryOwner.Id) == ContractAcceptanceResult.SubscriptionRequired,
+                "ACC-01 future coverage does not permit acceptance");
+            summaryCharge.StartDate = summaryNow.AddDays(-1);
+            summaryCharge.EndDate = summaryNow.AddDays(29);
+            await summaryDb.SaveChangesAsync();
+            Check(await contracts.AcceptRequestFromSeller(contract.Id, summaryOwner.Id) == ContractAcceptanceResult.Accepted,
+                "ACC-01 renewed coverage permits existing request acceptance");
+            Check((await verifyDb.RequestForContracts.AsNoTracking().SingleAsync(x => x.Id == contract.Id)).RequestForContractType
+                == Window.Domain.Enums.RequestForContract.RequestForContractType.Accepted,
+                "ACC-01 acceptance is persisted");
+            Check(await contracts.AcceptRequestFromSeller(contract.Id, summaryOwner.Id) == ContractAcceptanceResult.Failed,
+                "ACC-01 repeated acceptance is rejected");
+            summaryDb.RequestForContracts.Remove(contract);
+            summaryCharge.StartDate = summaryNow.AddDays(-10);
+            summaryCharge.EndDate = summaryNow.AddDays(-1);
+            await summaryDb.SaveChangesAsync();
+
             var summaryCountry = new State { Title = "کشور آزمایشی", UniqueName = "summary-country-" + Guid.NewGuid().ToString("N") };
             summaryDb.States.Add(summaryCountry);
             await summaryDb.SaveChangesAsync();
@@ -1977,6 +2011,160 @@ try
                     "Market and profile are both activated");
             }
             Console.WriteLine("PASS: zero-tariff approval activates once and creates one free period.");
+            var inactiveState = MarketPersonalsInfoState.DisAcctiveMarketAccount;
+            var expiredAt = DateTime.Now.AddDays(-50);
+            var nextSubscriptionYear = new DateTime(DateTime.Now.Year + 1, 1, 2);
+            await using (var subscriptionDisplayDb = new WindowDbContext(options))
+            {
+                var period = await subscriptionDisplayDb.MarketChargeInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                period.EndDate = nextSubscriptionYear;
+                subscriptionDisplayDb.MarketUser.Add(new MarketUsers { UserId = initialOwner.Id, MarketId = initialMarket.Id, RoleId = 4 });
+                await subscriptionDisplayDb.SaveChangesAsync();
+
+                var subscriptionDisplay = await new SellerService(subscriptionDisplayDb, null!, null!, sender)
+                    .FillMarketChargeInfoViewModel(initialOwner.Id);
+                Check(subscriptionDisplay?.ChargeEndsAt == nextSubscriptionYear
+                    && subscriptionDisplay.DaysOfCharge == (int)Math.Ceiling((nextSubscriptionYear - DateTime.Now).TotalDays),
+                    "Subscription display uses the full date across a year boundary");
+            }
+
+            await using (var expiredDb = new WindowDbContext(options))
+            {
+                var store = await expiredDb.Market.SingleAsync(item => item.Id == initialMarket.Id);
+                var profile = await expiredDb.MarketPersonalInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                store.MarketPersonalsInfoState = profile.MarketPersonalsInfoState = inactiveState;
+                store.ActivationTariff = 1500;
+                var period = await expiredDb.MarketChargeInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                period.StartDate = expiredAt.AddDays(-30);
+                period.EndDate = expiredAt;
+                await expiredDb.SaveChangesAsync();
+                var subscriptionDisplay = await new SellerService(expiredDb, null!, null!, sender)
+                    .FillMarketChargeInfoViewModel(initialOwner.Id);
+                Check(subscriptionDisplay?.DaysOfCharge == 0, "Expired coverage never shows positive remaining days");
+            }
+
+            var chargeFailure = new FailAfterLegacyChargeSaveInterceptor();
+            var failingChargeOptions = new DbContextOptionsBuilder<WindowDbContext>()
+                .UseSqlServer(connection)
+                .AddInterceptors(chargeFailure)
+                .Options;
+            await using (var failingChargeDb = new WindowDbContext(failingChargeOptions))
+            {
+                var service = new SellerService(failingChargeDb, null!, null!, sender);
+                try
+                {
+                    await service.ChargeAccount(initialMarket.Id, initialOwner.Id);
+                    throw new InvalidOperationException("The legacy charge should have failed");
+                }
+                catch (InvalidOperationException ex) when (ex.Message == FailAfterLegacyChargeSaveInterceptor.Failure)
+                {
+                    Check(chargeFailure.Executed, "Failure was injected after writing the legacy charge");
+                }
+            }
+
+            await using (var rolledBackDb = new WindowDbContext(options))
+            {
+                var store = await rolledBackDb.Market.SingleAsync(item => item.Id == initialMarket.Id);
+                var profile = await rolledBackDb.MarketPersonalInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                Check(store.MarketPersonalsInfoState == inactiveState && profile.MarketPersonalsInfoState == inactiveState
+                    && store.ActivationTariff == 1500, "Failed legacy charge rolls back both states and the tariff");
+                Check(await rolledBackDb.MarketChargeInfo.CountAsync(item => item.MarketId == initialMarket.Id && !item.IsDelete) == 1,
+                    "Failed legacy charge leaves no new period");
+            }
+
+            var renewalStartedAt = DateTime.Now;
+            await using (var renewalDb = new WindowDbContext(options))
+            {
+                var service = new SellerService(renewalDb, null!, null!, sender);
+                Check(await service.ChargeAccount(initialMarket.Id, initialOwner.Id), "Legacy renewal succeeds after rollback");
+            }
+            await using (var renewedDb = new WindowDbContext(options))
+            {
+                var store = await renewedDb.Market.SingleAsync(item => item.Id == initialMarket.Id);
+                var profile = await renewedDb.MarketPersonalInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                var periods = await renewedDb.MarketChargeInfo.Where(item => item.MarketId == initialMarket.Id && !item.IsDelete)
+                    .OrderBy(item => item.StartDate).ToListAsync();
+                Check(store.MarketPersonalsInfoState == MarketPersonalsInfoState.ActiveMarketAccount
+                    && profile.MarketPersonalsInfoState == store.MarketPersonalsInfoState && store.ActivationTariff == 0,
+                    "Legacy renewal activates both records and clears the tariff");
+                Check(periods.Count == 2 && periods[1].StartDate >= renewalStartedAt
+                    && periods[1].StartDate == periods[1].CreateDate
+                    && periods[1].EndDate == periods[1].StartDate.AddDays(30) && periods[1].Price == 1500,
+                    "Renewal after a 50-day gap starts immediately and grants 30 days at the original tariff");
+            }
+            Console.WriteLine("PASS: legacy charge keeps store and profile states in sync and rolls back on failure.");
+
+            await using (var quoteDb = new WindowDbContext(options))
+            {
+                var store = await quoteDb.Market.SingleAsync(item => item.Id == initialMarket.Id);
+                var profile = await quoteDb.MarketPersonalInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                store.MarketPersonalsInfoState = profile.MarketPersonalsInfoState = inactiveState;
+                store.ActivationTariff = 2500;
+                foreach (var period in await quoteDb.MarketChargeInfo.Where(item => item.MarketId == initialMarket.Id).ToListAsync())
+                    period.CurrentAccountCharge = false;
+                await quoteDb.SaveChangesAsync();
+            }
+
+            const string renewalAuthority = "TSTSELLERRENEWAL";
+            using (var handler = new OfflineFirstMonthGateway(2500, renewalAuthority))
+            using (var client = new HttpClient(handler))
+            {
+                await using (var quoteDb = new WindowDbContext(options))
+                {
+                    var quote = await new SellerRenewalPayment(quoteDb, client).BeginAsync(initialOwner.Id, default);
+                    Check(quote.GatewayUrl?.EndsWith(renewalAuthority, StringComparison.Ordinal) == true,
+                        "Renewal creates a quote before redirecting");
+                }
+
+                handler.Settle = true;
+                var renewalFailure = new FailAfterLegacyChargeSaveInterceptor();
+                var failingRenewalOptions = new DbContextOptionsBuilder<WindowDbContext>().UseSqlServer(connection)
+                    .AddInterceptors(renewalFailure).Options;
+                await using (var failureDb = new WindowDbContext(failingRenewalOptions))
+                {
+                    var payment = new SellerRenewalPayment(failureDb, client);
+                    Check(await payment.VerifyAsync(initialMarket.Id, initialOwner.Id + 1, renewalAuthority, default) is null,
+                        "Renewal rejects verification by a different owner");
+                    try
+                    {
+                        await payment.VerifyAsync(initialMarket.Id, initialOwner.Id, renewalAuthority, default);
+                        throw new InvalidOperationException("The renewal settlement should have failed");
+                    }
+                    catch (InvalidOperationException ex) when (ex.Message == FailAfterLegacyChargeSaveInterceptor.Failure)
+                    {
+                        Check(renewalFailure.Executed, "Failure was injected after writing settlement");
+                    }
+                }
+
+                await using (var rollbackDb = new WindowDbContext(options))
+                {
+                    Check(await rollbackDb.MarketChargeInfo.CountAsync(item => item.MarketId == initialMarket.Id) == 2,
+                        "Failed settlement leaves no extra renewal period");
+                    Check(!await rollbackDb.Wallets.AnyAsync(item => item.UserId == initialOwner.Id && item.IsFinally),
+                        "Failed settlement leaves no finalized financial entries");
+                }
+
+                handler.AlreadyVerified = true;
+                await using (var retryDb = new WindowDbContext(options))
+                {
+                    var payment = new SellerRenewalPayment(retryDb, client);
+                    Check(await payment.VerifyAsync(initialMarket.Id, initialOwner.Id, renewalAuthority, default) == "987654",
+                        "Renewal recovers a gateway payment already verified before rollback");
+                }
+                await using (var replayDb = new WindowDbContext(options))
+                {
+                    Check(await new SellerRenewalPayment(replayDb, client)
+                        .VerifyAsync(initialMarket.Id, initialOwner.Id, renewalAuthority, default) == "987654",
+                        "Duplicate callback returns the original receipt");
+                    Check(handler.Requests == 1 && handler.Verifications == 2,
+                        "Replay does not contact the gateway again");
+                    Check(await replayDb.MarketChargeInfo.CountAsync(item => item.MarketId == initialMarket.Id) == 3,
+                        "Gateway retries create exactly one additional period");
+                    Check(await replayDb.Wallets.CountAsync(item => item.UserId == initialOwner.Id && item.IsFinally && item.Price == 2500) == 2,
+                        "Gateway retries finalize one deposit and one matching withdrawal");
+                }
+            }
+
             foreach (var payBeforeApproval in new[] { true, false })
             {
                 var paymentOwner = CreateUser(payBeforeApproval ? "09100001951" : "09100001952", legacyPassword, confirmed: true);
@@ -2771,6 +2959,19 @@ sealed class TestClock : TimeProvider
     public void Advance(TimeSpan duration) => _now += duration;
 }
 
+sealed class FailAfterLegacyChargeSaveInterceptor : SaveChangesInterceptor
+{
+    public const string Failure = "injected failure after writing the legacy charge";
+    public bool Executed { get; private set; }
+
+    public override ValueTask<int> SavedChangesAsync(
+        SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+    {
+        Executed = true;
+        throw new InvalidOperationException(Failure);
+    }
+}
+
 sealed class FailOutboxSaveInterceptor : SaveChangesInterceptor
 {
     public bool Fail { get; set; } = true;
@@ -2834,10 +3035,11 @@ sealed class OfflineSms : ISMSService
     public Task<SendResult?> SendSimpleSMS(string receptor, string message) => throw new NotSupportedException();
 }
 
-sealed class OfflineFirstMonthGateway(int amount) : HttpMessageHandler
+sealed class OfflineFirstMonthGateway(int amount, string authority = "TSTSELLERFIRSTMONTH") : HttpMessageHandler
 {
     public const string Authority = "TSTSELLERFIRSTMONTH";
     public bool Settle { get; set; }
+    public bool AlreadyVerified { get; set; }
     public int Requests { get; private set; }
     public int Verifications { get; private set; }
 
@@ -2850,12 +3052,12 @@ sealed class OfflineFirstMonthGateway(int amount) : HttpMessageHandler
         if (request.RequestUri!.AbsolutePath.EndsWith("/request.json", StringComparison.Ordinal))
         {
             Requests++;
-            response.Content = new StringContent("{\"data\":{\"code\":100,\"authority\":\"" + Authority + "\"}}");
+            response.Content = new StringContent("{\"data\":{\"code\":100,\"authority\":\"" + authority + "\"}}");
         }
         else
         {
             Verifications++;
-            response.Content = new StringContent(Settle ? "{\"data\":{\"code\":100,\"ref_id\":987654}}" : "{\"data\":[],\"errors\":{\"code\":-51}}");
+            response.Content = new StringContent(Settle ? (AlreadyVerified ? "{\"data\":{\"code\":101,\"ref_id\":987654}}" : "{\"data\":{\"code\":100,\"ref_id\":987654}}") : "{\"data\":[],\"errors\":{\"code\":-51}}");
         }
         return response;
     }

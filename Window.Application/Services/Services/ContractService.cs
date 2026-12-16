@@ -13,6 +13,7 @@ using Window.Data.Context;
 using Window.Domain.Entities.Account;
 using Window.Domain.Entities.Comment;
 using Window.Domain.Entities.Contract;
+using Window.Domain.Entities.Market;
 using Window.Domain.ViewModels.Admin.Contract;
 using Window.Domain.ViewModels.Admin.Log;
 using Window.Domain.ViewModels.Seller.Contract;
@@ -248,21 +249,30 @@ namespace Window.Application.Services.Services
         }
 
         //Accept Request From Seller
-        public async Task<bool> AcceptRequestFromSeller(ulong requestId, ulong sellerId)
+        public async Task<ContractAcceptanceResult> AcceptRequestFromSeller(ulong requestId, ulong sellerId)
         {
             #region Get Market By Id 
 
             var market = await _context.MarketUser.Where(p => !p.IsDelete && p.UserId == sellerId).Select(p => p.Market).FirstOrDefaultAsync();
-            if (market == null) return false;
+            if (market == null || market.IsDelete) return ContractAcceptanceResult.Failed;
 
             #endregion
 
             #region Get Request
 
             var request = await _context.RequestForContracts.FirstOrDefaultAsync(p => !p.IsDelete && p.Id == requestId);
-            if (request == null || request.SellerId != market.UserId) return false;
+            if (request == null || request.SellerId != market.UserId) return ContractAcceptanceResult.Failed;
 
             #endregion
+
+            var now = DateTime.Now;
+            if (market.MarketPersonalsInfoState != MarketPersonalsInfoState.ActiveMarketAccount ||
+                !await _context.MarketChargeInfo.AnyAsync(p => !p.IsDelete && p.MarketId == market.Id &&
+                    p.StartDate <= now && p.EndDate > now))
+                return ContractAcceptanceResult.SubscriptionRequired;
+
+            if (request.RequestForContractType != Domain.Enums.RequestForContract.RequestForContractType.Waiting)
+                return ContractAcceptanceResult.Failed;
 
             #region Accept request Type 
 
@@ -274,7 +284,7 @@ namespace Window.Application.Services.Services
 
             #endregion
 
-            return true;
+            return ContractAcceptanceResult.Accepted;
         }
 
         //Get Request By Request Id 

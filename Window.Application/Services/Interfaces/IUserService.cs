@@ -61,7 +61,7 @@ namespace Window.Application.Interfaces
 
         Task<EditUserResult> EditUser(EditUserViewModel user, IFormFile avatar);
 
-        Task<EditProfileResponse> EditProfileAsync(ulong userId, EditProfileViewModel model);
+        Task<EditProfileResponse> EditProfileAsync(ulong userId, EditProfileViewModel model, bool useMarketName = false);
 
         Task<bool> ConfirmMobileByAdmin(ulong userId, string? expectedMobile, CancellationToken cancellationToken);
 

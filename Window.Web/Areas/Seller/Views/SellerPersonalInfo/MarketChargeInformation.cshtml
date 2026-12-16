@@ -1,5 +1,7 @@
 @model Window.Domain.ViewModels.Seller.PersonalInfo.MarketChargeInfoViewModel
 @using Window.Domain.Entities.Market
+@using Window.Application.Convertors
+@using Window.Application.Extensions
 
 @{
     ViewData["Title"] = "شارژ حساب فروشگاه";
@@ -21,6 +23,10 @@
 <section class="seller-surface">
     <h2>@Model.MarketName</h2>
     <p>@message</p>
+    @if (Model.ChargeEndsAt is DateTime endsAt)
+    {
+        <p>تاریخ پایان اعتبار: @endsAt.ToShamsi()</p>
+    }
     @if (canPayFirstMonth)
     {
         <p>مبلغ شارژ ماه اول: @(Model.ChargePrice?.ToString("N0")) ریال</p>
@@ -41,9 +47,11 @@
             <dt>مدت دوره</dt>
             <dd>۳۰ روز</dd>
         </dl>
-        <a asp-action="BankPay" class="btn btn-primary">
+        <form asp-action="BankPay" method="post">
+            <button type="submit" class="btn btn-primary">
             @(Model.ChargePrice == 0 ? "فعال‌سازی رایگان" : "پرداخت و فعال‌سازی")
-        </a>
+            </button>
+        </form>
     }
     else
     {

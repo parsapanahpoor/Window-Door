@@ -15,15 +15,18 @@ public record ShopSellerDetailQueryHandler : IRequestHandler<ShopSellerDetailQue
     private readonly IShopColorsQueryRepository _shopColorsQueryRepository;
     private readonly IUserRepository _userRepository;
     private readonly IBrandService _brandService;
+    private readonly IMarketService _marketService;
 
     public ShopSellerDetailQueryHandler(IShopProductQueryRepository shopProductQueryRepository,
                                         IBrandService brandService,
                                         IShopColorsQueryRepository shopColorsQueryRepository,
-                                        IUserRepository userRepository)
+                                        IUserRepository userRepository,
+                                        IMarketService marketService)
     {
         _shopProductQueryRepository = shopProductQueryRepository;
         _shopColorsQueryRepository = shopColorsQueryRepository;
         _userRepository = userRepository;
+        _marketService = marketService;
         _brandService = brandService;
     }
 
@@ -38,6 +41,8 @@ public record ShopSellerDetailQueryHandler : IRequestHandler<ShopSellerDetailQue
 
         #endregion
 
+        var market = await _marketService.GetMarketByUserId(user.Id);
+
         #region Fill Model 
 
         SellerDetailDTO model = new SellerDetailDTO()
@@ -49,7 +54,7 @@ public record ShopSellerDetailQueryHandler : IRequestHandler<ShopSellerDetailQue
                 SellerMobile = user.Mobile,
                 SellerUserId = user.Id,
                 SellerUsername = user.Username,
-                ShopCenterName = user.ShopName,
+                ShopCenterName = market == null ? user.ShopName : market.MarketName,
                 SellerImageName = user.Avatar
             }
         };

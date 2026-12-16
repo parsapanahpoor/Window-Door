@@ -17,6 +17,8 @@ namespace Window.Domain.ViewModels.Seller.PersonalInfo
 
         public int? DaysOfCharge { get; set; }
 
+        public DateTime? ChargeEndsAt { get; set; }
+
         public MarketPersonalsInfoState MarketPersonalsInfoState { get; set; }
 
         public string MarketName { get; set; }

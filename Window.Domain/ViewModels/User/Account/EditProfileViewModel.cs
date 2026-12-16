@@ -26,12 +26,12 @@ public class EditProfileViewModel
     [AllowNull]
     public IFormFile? Avatar { get; set; }
 
-    public string ShopName { get; set; }
+    public string? ShopName { get; set; }
 
     #endregion
 }
 
 public enum EditProfileResponse
 {
-    Success, UserNotFound, ImageIsNotValid
+    Success, UserNotFound, ImageIsNotValid, InvalidStoreName
 }

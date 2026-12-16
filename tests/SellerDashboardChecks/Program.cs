@@ -44,7 +44,8 @@ builder.Services.AddScoped(provider =>
         nameof(ISellerService.GetMarketByUserId) => Task.FromResult<Market?>(new Market
         {
             Id = 1,
-            UserId = fixture is "employee" or "employee-rejected" ? 2UL : 1UL
+            UserId = fixture is "employee" or "employee-rejected" ? 2UL : 1UL,
+            MarketName = fixture is "clear" ? "فروشگاه آزمایشی" : ""
         }),
         nameof(ISellerService.IsExistSellerPersonalInformations) => Task.FromResult(fixture != "pending"),
         nameof(ISellerService.IsExistAnySellerInfo) => Task.FromResult(fixture != "pending"),
@@ -127,7 +128,7 @@ builder.Services.AddScoped(provider =>
     var fixture = provider.GetRequiredService<IHttpContextAccessor>().HttpContext!.Request.Headers["X-Seller-Fixture"].ToString();
     return FixtureService.Create<IUserService>(name => name switch
     {
-        nameof(IUserService.GetUserById) => Task.FromResult(new User { Id = 1, Mobile = "09120000000", ShopName = fixture == "clear" ? "فروشگاه آزمایشی" : "" }),
+        nameof(IUserService.GetUserById) => Task.FromResult(new User { Id = 1, Mobile = "09120000000", ShopName = "" }),
         nameof(IUserService.FilterUsersForSellerPanel) => Task.FromResult(new FilterUserViewModel
         {
             AllEntitiesCount = 2,
@@ -146,8 +147,13 @@ builder.Services.AddScoped(provider =>
 builder.Services.AddSingleton(FixtureService.Create<IPermissionService>(name => name == nameof(IPermissionService.IsUserSeller)
     ? Task.FromResult(true)
     : throw new NotSupportedException(name)));
-builder.Services.AddSingleton(FixtureService.Create<IContractService>(name => name switch
+builder.Services.AddScoped(provider =>
 {
+    var fixture = provider.GetRequiredService<IHttpContextAccessor>().HttpContext!.Request.Headers["X-Seller-Fixture"].ToString();
+    return FixtureService.Create<IContractService>(name => name switch
+{
+    nameof(IContractService.AcceptRequestFromSeller) => Task.FromResult(fixture == "inactive" ? ContractAcceptanceResult.SubscriptionRequired : ContractAcceptanceResult.Accepted),
+    nameof(IContractService.GetRequestByRequestId) => Task.FromResult<Window.Domain.Entities.Contract.RequestForContract?>(null),
     nameof(IContractService.CountOfUserWaitingContractRequest) => Task.FromResult(78),
     nameof(IContractService.FilterContractRequestSellerSide) => Task.FromResult(new FilterContractRequestSellerSideViewModel
     {
@@ -174,7 +180,8 @@ builder.Services.AddSingleton(FixtureService.Create<IContractService>(name => na
         ]
     }),
     _ => throw new NotSupportedException(name)
-}));
+});
+});
 builder.Services.AddSingleton(FixtureService.Create<IProductService>(name => throw new NotSupportedException(name)));
 builder.Services.AddScoped(provider =>
 {
@@ -425,8 +432,7 @@ var ticketResponse = await page.GotoAsync(new Uri(baseUrl, "/Seller/Ticket/Creat
 Require(ticketResponse?.Status == 200, "create ticket route");
 await Assertions.Expect(navigation.GetByRole(AriaRole.Link, new() { Name = "پشتیبانی" })).ToHaveAttributeAsync("aria-current", "true");
 await navigation.GetByRole(AriaRole.Link, new() { Name = "داشبورد", Exact = true }).TapAsync();
-await page.WaitForURLAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
-await page.WaitForLoadStateAsync(LoadState.Load);
+await Assertions.Expect(page).ToHaveURLAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
 await Assertions.Expect(page.Locator(".seller-page-heading h1")).ToBeVisibleAsync();
 
 var more = navigation.GetByRole(AriaRole.Button, new() { Name = "بیشتر" });
@@ -886,14 +892,14 @@ Require(!(await page.Locator(".seller-operation-notices").InnerHTMLAsync()).Cont
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 var chargeInfoResponse = await page.GotoAsync(new Uri(baseUrl, "/Seller/SellerPersonalInfo/MarketChargeInformation").AbsoluteUri);
 Require(chargeInfoResponse?.Status == 200, "charge information route renders without starting payment");
-await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "پرداخت و فعال‌سازی" })).ToBeVisibleAsync();
+await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "پرداخت و فعال‌سازی" })).ToBeVisibleAsync();
 await Assertions.Expect(page.GetByText("۳۰ روز", new() { Exact = true })).ToBeVisibleAsync();
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted-free" });
 await page.ReloadAsync();
-await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "فعال‌سازی رایگان" })).ToBeVisibleAsync();
+await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "فعال‌سازی رایگان" })).ToBeVisibleAsync();
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted-not-eligible" });
 await page.ReloadAsync();
-await Assertions.Expect(page.Locator("a[href$='/BankPay']")).ToHaveCountAsync(0);
+await Assertions.Expect(page.Locator("form[action$='/BankPay']")).ToHaveCountAsync(0);
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 Require(page.Url.EndsWith("/Seller/SellerPersonalInfo/MarketChargeInformation", StringComparison.OrdinalIgnoreCase),
     "charge information navigation stays on the information page");
@@ -998,6 +1004,7 @@ await Assertions.Expect(notices).ToHaveCountAsync(1);
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "clear" });
 await page.GotoAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
 await Assertions.Expect(page.Locator(".seller-dashboard-hero")).ToBeVisibleAsync();
+await Assertions.Expect(page.Locator(".seller-notices .seller-notice")).ToHaveCountAsync(0);
 Require(await page.EvaluateAsync<bool>("""
     () => {
         const title = getComputedStyle(document.querySelector('.seller-page-title'));
@@ -1163,6 +1170,18 @@ foreach (var route in new[] { "/Seller/User/Index", "/Seller/Contarct/ListOfCont
         Require(actionBox is { Height: >= 44, Width: >= 44 }, $"{route} keeps list actions touch-sized at 360px");
     }
 }
+
+// ACC-01: exercise the actual MVC action, antiforgery form and renewal redirect.
+await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "inactive" });
+await page.GotoAsync(new Uri(baseUrl, "/Seller/Contarct/ListOfContracts").AbsoluteUri);
+await page.Locator("form[action*='AcceptRequest'] button").ClickAsync();
+Require(page.Url.EndsWith("/Seller/SellerPersonalInfo/MarketChargeInformation", StringComparison.OrdinalIgnoreCase),
+    "expired contract acceptance redirects to renewal");
+await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "master" });
+await page.GotoAsync(new Uri(baseUrl, "/Seller/Contarct/ListOfContracts").AbsoluteUri);
+await page.Locator("form[action*='AcceptRequest'] button").ClickAsync();
+Require(page.Url.EndsWith("/Seller/Contarct/ListOfContracts", StringComparison.OrdinalIgnoreCase),
+    "active contract acceptance returns to list");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "empty" });
 Require((await page.GotoAsync(new Uri(baseUrl, "/Seller/Ticket/FilterTickets").AbsoluteUri))?.Status == 200, "empty ticket list renders");

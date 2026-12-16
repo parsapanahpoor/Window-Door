@@ -105,7 +105,10 @@
                                     }
                                     @if (user.RequestForContractType == Window.Domain.Enums.RequestForContract.RequestForContractType.Waiting)
                                     {
-                                        <a asp-action="AcceptRequest" asp-controller="Contarct" asp-area="Seller" asp-route-requestId="@user.Id" class="btn btn-success btn-circle btn-xs" title="پذیرش درخواست" aria-label="پذیرش درخواست"><i class="glyphicon glyphicon-ok" aria-hidden="true"></i></a>
+                                        <form asp-action="AcceptRequest" asp-controller="Contarct" asp-area="Seller" method="post" class="d-inline" style="display:inline">
+                                            <input type="hidden" name="requestId" value="@user.Id" />
+                                            <button type="submit" class="btn btn-success btn-circle btn-xs" title="پذیرش درخواست" aria-label="پذیرش درخواست"><i class="glyphicon glyphicon-ok" aria-hidden="true"></i></button>
+                                        </form>
                                         <a asp-action="DeclineRequestFromSeller" asp-controller="Contarct" asp-area="Seller" asp-route-requestId="@user.Id" class="btn btn-danger btn-circle btn-xs" title="رد درخواست" aria-label="رد درخواست"><i class="glyphicon glyphicon-remove" aria-hidden="true"></i></a>
                                     }
 

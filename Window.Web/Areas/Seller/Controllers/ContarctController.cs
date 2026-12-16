@@ -35,10 +35,16 @@ namespace Window.Web.Areas.Seller.Controllers
 
         #region Accept Request From Seller
 
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> AcceptRequest(ulong requestId)
         {
             var res = await _contractService.AcceptRequestFromSeller(requestId , User.GetUserId());
-            if (res)
+            if (res == ContractAcceptanceResult.SubscriptionRequired)
+            {
+                TempData[ErrorMessage] = "اشتراک فروشگاه شما فعال نیست یا به پایان رسیده است. برای تأیید قرارداد، ابتدا اشتراک فروشگاه را تمدید یا فعال کنید.";
+                return RedirectToAction("MarketChargeInformation", "SellerPersonalInfo", new { area = "Seller" });
+            }
+            if (res == ContractAcceptanceResult.Accepted)
             {
                 #region Update Seller Activation Tariff
 
