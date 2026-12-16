@@ -146,8 +146,13 @@ builder.Services.AddScoped(provider =>
 builder.Services.AddSingleton(FixtureService.Create<IPermissionService>(name => name == nameof(IPermissionService.IsUserSeller)
     ? Task.FromResult(true)
     : throw new NotSupportedException(name)));
-builder.Services.AddSingleton(FixtureService.Create<IContractService>(name => name switch
+builder.Services.AddScoped(provider =>
 {
+    var fixture = provider.GetRequiredService<IHttpContextAccessor>().HttpContext!.Request.Headers["X-Seller-Fixture"].ToString();
+    return FixtureService.Create<IContractService>(name => name switch
+{
+    nameof(IContractService.AcceptRequestFromSeller) => Task.FromResult(fixture == "inactive" ? ContractAcceptanceResult.SubscriptionRequired : ContractAcceptanceResult.Accepted),
+    nameof(IContractService.GetRequestByRequestId) => Task.FromResult<Window.Domain.Entities.Contract.RequestForContract?>(null),
     nameof(IContractService.CountOfUserWaitingContractRequest) => Task.FromResult(78),
     nameof(IContractService.FilterContractRequestSellerSide) => Task.FromResult(new FilterContractRequestSellerSideViewModel
     {
@@ -174,7 +179,8 @@ builder.Services.AddSingleton(FixtureService.Create<IContractService>(name => na
         ]
     }),
     _ => throw new NotSupportedException(name)
-}));
+});
+});
 builder.Services.AddSingleton(FixtureService.Create<IProductService>(name => throw new NotSupportedException(name)));
 builder.Services.AddScoped(provider =>
 {
@@ -1163,6 +1169,18 @@ foreach (var route in new[] { "/Seller/User/Index", "/Seller/Contarct/ListOfCont
         Require(actionBox is { Height: >= 44, Width: >= 44 }, $"{route} keeps list actions touch-sized at 360px");
     }
 }
+
+// ACC-01: exercise the actual MVC action, antiforgery form and renewal redirect.
+await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "inactive" });
+await page.GotoAsync(new Uri(baseUrl, "/Seller/Contarct/ListOfContracts").AbsoluteUri);
+await page.Locator("form[action*='AcceptRequest'] button").ClickAsync();
+Require(page.Url.EndsWith("/Seller/SellerPersonalInfo/MarketChargeInformation", StringComparison.OrdinalIgnoreCase),
+    "expired contract acceptance redirects to renewal");
+await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "master" });
+await page.GotoAsync(new Uri(baseUrl, "/Seller/Contarct/ListOfContracts").AbsoluteUri);
+await page.Locator("form[action*='AcceptRequest'] button").ClickAsync();
+Require(page.Url.EndsWith("/Seller/Contarct/ListOfContracts", StringComparison.OrdinalIgnoreCase),
+    "active contract acceptance returns to list");
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "empty" });
 Require((await page.GotoAsync(new Uri(baseUrl, "/Seller/Ticket/FilterTickets").AbsoluteUri))?.Status == 200, "empty ticket list renders");
