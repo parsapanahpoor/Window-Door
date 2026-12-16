@@ -215,6 +215,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 builder.Services.AddHostedService<Window.Web.SmsNotificationWorker>();
 builder.Services.AddHttpClient<Window.Application.Services.Services.SellerFirstMonthPayment>(client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHttpClient<Window.Application.Services.Services.SellerRenewalPayment>(client => client.Timeout = TimeSpan.FromSeconds(15));
 
 var app = builder.Build();
 if (builder.Configuration.GetValue<bool>("notifications-once"))

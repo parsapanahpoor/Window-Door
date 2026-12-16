@@ -92,10 +92,10 @@ public sealed class SellerFirstMonthPayment(WindowDbContext db, HttpClient gatew
     private Task<Market?> LoadOwnedMarketAsync(ulong marketId, ulong userId, CancellationToken ct) =>
         db.Market.SingleOrDefaultAsync(item => !item.IsDelete && item.Id == marketId && item.UserId == userId, ct);
 
-    private static bool IsValidAuthority(string? authority) =>
+    internal static bool IsValidAuthority(string? authority) =>
         authority is { Length: > 0 and <= 64 } && authority.All(char.IsAsciiLetterOrDigit);
 
-    private static bool TryData(JsonElement root, out JsonElement data, out int code)
+    internal static bool TryData(JsonElement root, out JsonElement data, out int code)
     {
         code = 0;
         data = default;
