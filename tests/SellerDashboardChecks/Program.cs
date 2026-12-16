@@ -432,8 +432,7 @@ var ticketResponse = await page.GotoAsync(new Uri(baseUrl, "/Seller/Ticket/Creat
 Require(ticketResponse?.Status == 200, "create ticket route");
 await Assertions.Expect(navigation.GetByRole(AriaRole.Link, new() { Name = "پشتیبانی" })).ToHaveAttributeAsync("aria-current", "true");
 await navigation.GetByRole(AriaRole.Link, new() { Name = "داشبورد", Exact = true }).TapAsync();
-await page.WaitForURLAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
-await page.WaitForLoadStateAsync(LoadState.Load);
+await Assertions.Expect(page).ToHaveURLAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
 await Assertions.Expect(page.Locator(".seller-page-heading h1")).ToBeVisibleAsync();
 
 var more = navigation.GetByRole(AriaRole.Button, new() { Name = "بیشتر" });
