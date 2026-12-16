@@ -44,7 +44,8 @@ builder.Services.AddScoped(provider =>
         nameof(ISellerService.GetMarketByUserId) => Task.FromResult<Market?>(new Market
         {
             Id = 1,
-            UserId = fixture is "employee" or "employee-rejected" ? 2UL : 1UL
+            UserId = fixture is "employee" or "employee-rejected" ? 2UL : 1UL,
+            MarketName = fixture is "clear" ? "فروشگاه آزمایشی" : ""
         }),
         nameof(ISellerService.IsExistSellerPersonalInformations) => Task.FromResult(fixture != "pending"),
         nameof(ISellerService.IsExistAnySellerInfo) => Task.FromResult(fixture != "pending"),
@@ -127,7 +128,7 @@ builder.Services.AddScoped(provider =>
     var fixture = provider.GetRequiredService<IHttpContextAccessor>().HttpContext!.Request.Headers["X-Seller-Fixture"].ToString();
     return FixtureService.Create<IUserService>(name => name switch
     {
-        nameof(IUserService.GetUserById) => Task.FromResult(new User { Id = 1, Mobile = "09120000000", ShopName = fixture == "clear" ? "فروشگاه آزمایشی" : "" }),
+        nameof(IUserService.GetUserById) => Task.FromResult(new User { Id = 1, Mobile = "09120000000", ShopName = "" }),
         nameof(IUserService.FilterUsersForSellerPanel) => Task.FromResult(new FilterUserViewModel
         {
             AllEntitiesCount = 2,
@@ -998,6 +999,7 @@ await Assertions.Expect(notices).ToHaveCountAsync(1);
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "clear" });
 await page.GotoAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
 await Assertions.Expect(page.Locator(".seller-dashboard-hero")).ToBeVisibleAsync();
+await Assertions.Expect(page.Locator(".seller-notices .seller-notice")).ToHaveCountAsync(0);
 Require(await page.EvaluateAsync<bool>("""
     () => {
         const title = getComputedStyle(document.querySelector('.seller-page-title'));

@@ -44,14 +44,17 @@
                         </div>
                     </div>
 
-                    <div class="col-sm-6">
-                        <div class="form-group">
-                            <label asp-for="ShopName">نام فروشگاه</label>
-                            <input asp-for="ShopName" class="form-control" placeholder="نام فروشگاه" />
+                    @if (ViewData["CanEditMarketName"] is true)
+                    {
+                        <div class="col-sm-6">
+                            <div class="form-group">
+                                <label asp-for="ShopName">نام فروشگاه</label>
+                                <input asp-for="ShopName" class="form-control" placeholder="نام فروشگاه" />
 
-                            <span class="text-danger" asp-validation-for="ShopName"></span>
+                                <span class="text-danger" asp-validation-for="ShopName"></span>
+                            </div>
                         </div>
-                    </div>
+                    }
 
                 </div>
 
