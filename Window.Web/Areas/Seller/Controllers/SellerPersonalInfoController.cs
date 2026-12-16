@@ -1,16 +1,11 @@
 using Microsoft.AspNetCore.Mvc;
 using Window.Application.Services.Services;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using System.Text;
 using Window.Application.Extensions;
 using Window.Application.Generators;
 using Window.Application.Interfaces;
 using Window.Application.Security;
 using Window.Application.Services.Interfaces;
 using Window.Application.StticTools;
-using Window.Domain.DTOs.ZarinPal;
-using Window.Domain.Entities.Wallet;
 using Window.Domain.ViewModels.Seller.PersonalInfo;
 using Window.Web.HttpManager;
 using ZNetCS.AspNetCore.ResumingFileResults.Extensions;
@@ -25,16 +20,13 @@ public class SellerPersonalInfoController : SellerBaseController
 
     private readonly IStateService _stateService;
 
-    private readonly IWalletService _walletService;
-
     private readonly ISellerPersonalVideoService _sellerPersonalVideoService;
 
-    public SellerPersonalInfoController(ISellerService sellerService , IStateService stateService , IWalletService walletService
+    public SellerPersonalInfoController(ISellerService sellerService , IStateService stateService
                                             , ISellerPersonalVideoService sellerPersonalVideoService)
     {
         _sellerService = sellerService;
         _stateService = stateService;
-        _walletService = walletService;
         _sellerPersonalVideoService = sellerPersonalVideoService;
     }
 
@@ -642,192 +634,43 @@ public class SellerPersonalInfoController : SellerBaseController
         return RedirectToAction(nameof(MarketChargeInformation));
     }
 
-    #region Charge Account
-
-    [HttpGet]
-    public async Task<IActionResult> BankPay()
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> BankPay([FromServices] SellerRenewalPayment payment, CancellationToken ct)
     {
-        #region Check User Account Charge Status
-
-        if (await _sellerService.HasMarketStateForPayAccountCharge(User.GetUserId()) == false)
-        {
-            TempData[ErrorMessage] = "کاربر عزیز امکان پرداخت وجه برای شما وجود ندارد لطفا با پشتیبانی تماس بگیرید.";
-            return RedirectToAction(nameof(MarketChargeInformation));
-        }
-
-        #endregion
-
-        #region Get Market 
-
-        var market = await _sellerService.GetMarketByUserId(User.GetUserId());
-        if(market == null || market.UserId != User.GetUserId()) return NotFound();
-        if (market.FirstMonthTariff.HasValue
-            && !await _sellerService.HasCompletedFirstMonthAsync(market.Id, User.GetUserId()))
-            return RedirectToAction(nameof(MarketChargeInformation));
-
-        #endregion
-
-        #region Tarif 
-
-        var tariff = await _sellerService.GetMarketAccountChargeTariff(User.GetUserId());
-        if (tariff == null)
-        {
-            TempData[ErrorMessage] = "کاربر عزیز امکان پرداخت وجه برای شما وجود ندارد لطفا با پشتیبانی تماس بگیرید.";
-            return RedirectToAction(nameof(MarketChargeInformation));
-        }
-        if (tariff == 0)
-        {
-            //Charge User Wallet
-            await _sellerService.ChargeUserWallet(User.GetUserId(), tariff.Value);
-
-            //Pay Account Charge Tariff
-            await _sellerService.PayAccountChargeTariff(User.GetUserId(), tariff.Value);
-
-            //Update Market State 
-            var result = await _sellerService.ChargeAccount(market.Id, User.GetUserId());
-            if (!result)
-            {
-                TempData[ErrorMessage] = "فعال‌سازی حساب فروشگاه انجام نشد.";
-                return RedirectToAction(nameof(MarketChargeInformation));
-            }
-
-            return RedirectToAction("Index" , "Home" , new { area = "Seller" });
-        }
-
-        #endregion
-
-        #region Online Payment
-
-        return RedirectToAction("PaymentMethod", "Payment", new
-        {
-            area = "",
-            gatewayType = GatewayType.Zarinpal,
-            amount = tariff.Value,
-            description = "شارژ حساب کاربری ",
-            returURL = $"{FilePaths.SiteAddress}/ChargeAccount/" + market.Id,
-        });
-
-        #endregion
-    }
-
-    #endregion
-
-    #region Bank  Payment
-
-    [Route("ChargeAccount/{id}")]
-    public async Task<IActionResult> ChargeAccount(ulong id)
-    {
-        #region Get Market 
-
-        var market = await _sellerService.GetMarketByMarketId(id);
-        if (market == null || market.UserId != User.GetUserId()) return NotFound();
-        if (market.FirstMonthTariff.HasValue
-            && !await _sellerService.HasCompletedFirstMonthAsync(market.Id, User.GetUserId()))
-            return RedirectToAction(nameof(MarketChargeInformation));
-
-        #endregion
-
         try
         {
-            #region Check User Account Charge Status
-
-            if (await _sellerService.HasMarketStateForPayAccountCharge(User.GetUserId()) == false)
-            {
-                TempData[ErrorMessage] = "کاربر عزیز امکان پرداخت وجه برای شما وجود ندارد لطفا با پشتیبانی تماس بگیرید.";
-                return RedirectToAction(nameof(MarketChargeInformation));
-            }
-
-            #endregion
-
-            #region Fill Parametrs
-
-            VerifyParameters parameters = new VerifyParameters();
-
-            if (HttpContext.Request.Query["Authority"] != "")
-            {
-                parameters.authority = HttpContext.Request.Query["Authority"];
-            }
-
-            #region Tarif 
-
-            var tariff = await _sellerService.GetMarketAccountChargeTariff(User.GetUserId());
-            if (tariff == null)
-            {
-                TempData[ErrorMessage] = "کاربر عزیز امکان پرداخت وجه برای شما وجود ندارد لطفا با پشتیبانی تماس بگیرید.";
-                return RedirectToAction(nameof(MarketChargeInformation));
-            }
-
-            #endregion
-
-            parameters.amount = tariff.ToString();
-            parameters.merchant_id = FilePaths.merchant;
-
-            #endregion
-
-            using (HttpClient client = new HttpClient())
-            {
-                #region Verify Payment
-
-                var json = JsonConvert.SerializeObject(parameters);
-
-                HttpContent content = new StringContent(json, Encoding.UTF8, "application/json");
-
-                HttpResponseMessage response = await client.PostAsync(URLs.verifyUrl, content);
-
-                string responseBody = await response.Content.ReadAsStringAsync();
-
-                JObject jodata = JObject.Parse(responseBody);
-
-                string data = jodata["data"].ToString();
-
-                JObject jo = JObject.Parse(responseBody);
-
-                string errors = jo["errors"].ToString();
-
-                #endregion
-
-                if (data != "[]")
-                {
-                    //Authority Code
-                    string refid = jodata["data"]["ref_id"].ToString();
-
-                    //Get Wallet Transaction For Validation 
-                    var wallet = await _walletService.FindWalletTransactionForRedirectToTheBankPortal(User.GetUserId(), GatewayType.Zarinpal, parameters.authority, tariff.Value);
-
-                    if (wallet != null)
-                    {
-                        //Update Market State 
-                        var result = await _sellerService.ChargeAccount(id, User.GetUserId());
-                        if (!result)
-                            return RedirectToAction("PaymentResult", "Payment", new { IsSuccess = false, refId = refid });
-
-                        await _walletService.UpdateWalletAndCalculateUserBalanceAfterBankingPayment(wallet);
-
-                        //Pay Tariff
-                        await _sellerService.PayHomeVisitTariff(User.GetUserId(), tariff.Value);
-
-                        return RedirectToAction("PaymentResult", "Payment", new { IsSuccess = true, refId = refid });
-                    }
-                }
-                else if (errors != "[]")
-                {
-                    string errorscode = jo["errors"]["code"].ToString();
-
-                    return BadRequest($"error code {errorscode}");
-
-                }
-            }
+            var result = await payment.BeginAsync(User.GetUserId(), ct);
+            if (result.Receipt is not null)
+                return RedirectToAction("PaymentResult", "Payment", new { IsSuccess = true, refId = result.Receipt });
+            if (result.GatewayUrl is not null) return Redirect(result.GatewayUrl);
+            if (result.ActivatedFree)
+                return RedirectToAction("Index", "Home", new { area = "Seller" });
         }
-        catch (Exception ex)
-        {
+        catch (HttpRequestException) { }
+        catch (System.Text.Json.JsonException) { }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
 
-            throw ex;
-        }
-
-        return NotFound();
+        TempData[ErrorMessage] = "شروع یا تکمیل شارژ ممکن نشد. وضعیت پرداخت را بررسی کنید.";
+        return RedirectToAction(nameof(MarketChargeInformation));
     }
 
-    #endregion
+    [HttpGet("ChargeAccount/{id}")]
+    public async Task<IActionResult> ChargeAccount(ulong id, string? authority,
+        [FromServices] SellerRenewalPayment payment, CancellationToken ct)
+    {
+        try
+        {
+            var receipt = await payment.VerifyAsync(id, User.GetUserId(), authority, ct);
+            if (receipt is not null)
+                return RedirectToAction("PaymentResult", "Payment", new { IsSuccess = true, refId = receipt });
+        }
+        catch (HttpRequestException) { }
+        catch (System.Text.Json.JsonException) { }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+
+        TempData[ErrorMessage] = "تأیید پرداخت تکمیل نشد. اگر مبلغ کسر شده، دوباره پرداخت نکنید.";
+        return RedirectToAction(nameof(MarketChargeInformation));
+    }
 
     #region Personal Videos 
 

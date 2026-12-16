@@ -886,14 +886,14 @@ Require(!(await page.Locator(".seller-operation-notices").InnerHTMLAsync()).Cont
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 var chargeInfoResponse = await page.GotoAsync(new Uri(baseUrl, "/Seller/SellerPersonalInfo/MarketChargeInformation").AbsoluteUri);
 Require(chargeInfoResponse?.Status == 200, "charge information route renders without starting payment");
-await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "پرداخت و فعال‌سازی" })).ToBeVisibleAsync();
+await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "پرداخت و فعال‌سازی" })).ToBeVisibleAsync();
 await Assertions.Expect(page.GetByText("۳۰ روز", new() { Exact = true })).ToBeVisibleAsync();
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted-free" });
 await page.ReloadAsync();
-await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "فعال‌سازی رایگان" })).ToBeVisibleAsync();
+await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "فعال‌سازی رایگان" })).ToBeVisibleAsync();
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted-not-eligible" });
 await page.ReloadAsync();
-await Assertions.Expect(page.Locator("a[href$='/BankPay']")).ToHaveCountAsync(0);
+await Assertions.Expect(page.Locator("form[action$='/BankPay']")).ToHaveCountAsync(0);
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "accepted" });
 Require(page.Url.EndsWith("/Seller/SellerPersonalInfo/MarketChargeInformation", StringComparison.OrdinalIgnoreCase),
     "charge information navigation stays on the information page");

@@ -185,21 +185,30 @@ namespace Window.Application.Services.Services
             await _context.Entry(market).ReloadAsync();
             if (market.IsDelete || market.UserId != userId) return false;
 
-            var profile = await _context.MarketPersonalInfo
+            if (!await StageLegacyChargeAsync(_context, market, market.ActivationTariff)) return false;
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return true;
+        }
+
+        // The caller must hold the market lock and commit the charge with its other writes.
+        internal static async Task<bool> StageLegacyChargeAsync(WindowDbContext db, Market market, int amount)
+        {
+            var profile = await db.MarketPersonalInfo
                 .Where(item => !item.IsDelete && item.MarketId == market.Id && item.UserId == market.UserId)
                 .OrderByDescending(item => item.Id)
                 .FirstOrDefaultAsync();
             if (profile == null) return false;
 
-            var lastCharge = await _context.MarketChargeInfo
+            var lastCharge = await db.MarketChargeInfo
                 .Where(item => !item.IsDelete && item.MarketId == market.Id)
-                .OrderByDescending(item => item.CreateDate)
+                .OrderByDescending(item => item.EndDate)
                 .ThenByDescending(item => item.Id)
                 .FirstOrDefaultAsync();
 
             var now = DateTime.Now;
-            var startsAt = lastCharge?.EndDate ?? now;
-            _context.MarketChargeInfo.Add(new MarketChargeInfo
+            var startsAt = lastCharge is not null && lastCharge.EndDate > now ? lastCharge.EndDate : now;
+            db.MarketChargeInfo.Add(new MarketChargeInfo
             {
                 MarketId = market.Id,
                 UserId = market.UserId,
@@ -207,15 +216,13 @@ namespace Window.Application.Services.Services
                 StartDate = startsAt,
                 EndDate = startsAt.AddDays(30),
                 CurrentAccountCharge = true,
-                Price = market.ActivationTariff
+                Price = amount
             });
 
             market.MarketPersonalsInfoState = MarketPersonalsInfoState.ActiveMarketAccount;
             market.ActivationTariff = 0;
             profile.MarketPersonalsInfoState = MarketPersonalsInfoState.ActiveMarketAccount;
 
-            await _context.SaveChangesAsync();
-            await transaction.CommitAsync();
             return true;
         }
 
@@ -383,23 +390,15 @@ namespace Window.Application.Services.Services
                 MarketPersonalsInfoState = market.MarketPersonalsInfoState,
             };
 
-            #region Day Of Charge
+            model.ChargeEndsAt = await _context.MarketChargeInfo.AsNoTracking()
+                .Where(item => item.MarketId == market.Id && !item.IsDelete)
+                .OrderByDescending(item => item.EndDate)
+                .Select(item => (DateTime?)item.EndDate)
+                .FirstOrDefaultAsync();
 
-            var charge = await _context.MarketChargeInfo.FirstOrDefaultAsync(p => p.MarketId == market.Id && !p.IsDelete && p.CurrentAccountCharge);
+            if (model.ChargeEndsAt is { } endsAt)
+                model.DaysOfCharge = Math.Max(0, (int)Math.Ceiling((endsAt - DateTime.Now).TotalDays));
 
-            if (charge != null)
-            {
-                if (DateTime.Now.DayOfYear >= charge.EndDate.DayOfYear)
-                {
-                    model.DaysOfCharge = charge.EndDate.DayOfYear + (365 - DateTime.Now.DayOfYear);
-                }
-                else
-                {
-                    model.DaysOfCharge = charge.EndDate.DayOfYear - DateTime.Now.DayOfYear;
-                }
-            }
-
-            #endregion
 
             #endregion
 
