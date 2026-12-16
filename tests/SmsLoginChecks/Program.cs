@@ -136,6 +136,40 @@ try
             Check(storedMarket.MarketPersonalsInfoState == previousMarketState && storedCharge.CurrentAccountCharge == previousChargeState,
                 "reading the summary does not normalize or modify market and charge state");
 
+            // ACC-01: use the real service and SQL Server, not a mocked subscription result.
+            var contract = new Window.Domain.Entities.Contract.RequestForContract
+            {
+                UserId = summaryEmployee.Id, SellerId = summaryOwner.Id,
+                RequestForContractType = Window.Domain.Enums.RequestForContract.RequestForContractType.Waiting
+            };
+            summaryDb.RequestForContracts.Add(contract);
+            await summaryDb.SaveChangesAsync();
+            var contracts = new ContractService(summaryDb);
+            Check(await contracts.AcceptRequestFromSeller(contract.Id, summaryOwner.Id) == ContractAcceptanceResult.SubscriptionRequired,
+                "ACC-01 expired coverage blocks acceptance even with stale active market status");
+            Check((await verifyDb.RequestForContracts.AsNoTracking().SingleAsync(x => x.Id == contract.Id)).RequestForContractType
+                == Window.Domain.Enums.RequestForContract.RequestForContractType.Waiting,
+                "ACC-01 blocked acceptance leaves persisted contract unchanged");
+            summaryCharge.StartDate = summaryNow.AddDays(1);
+            summaryCharge.EndDate = summaryNow.AddDays(31);
+            await summaryDb.SaveChangesAsync();
+            Check(await contracts.AcceptRequestFromSeller(contract.Id, summaryOwner.Id) == ContractAcceptanceResult.SubscriptionRequired,
+                "ACC-01 future coverage does not permit acceptance");
+            summaryCharge.StartDate = summaryNow.AddDays(-1);
+            summaryCharge.EndDate = summaryNow.AddDays(29);
+            await summaryDb.SaveChangesAsync();
+            Check(await contracts.AcceptRequestFromSeller(contract.Id, summaryOwner.Id) == ContractAcceptanceResult.Accepted,
+                "ACC-01 renewed coverage permits existing request acceptance");
+            Check((await verifyDb.RequestForContracts.AsNoTracking().SingleAsync(x => x.Id == contract.Id)).RequestForContractType
+                == Window.Domain.Enums.RequestForContract.RequestForContractType.Accepted,
+                "ACC-01 acceptance is persisted");
+            Check(await contracts.AcceptRequestFromSeller(contract.Id, summaryOwner.Id) == ContractAcceptanceResult.Failed,
+                "ACC-01 repeated acceptance is rejected");
+            summaryDb.RequestForContracts.Remove(contract);
+            summaryCharge.StartDate = summaryNow.AddDays(-10);
+            summaryCharge.EndDate = summaryNow.AddDays(-1);
+            await summaryDb.SaveChangesAsync();
+
             var summaryCountry = new State { Title = "کشور آزمایشی", UniqueName = "summary-country-" + Guid.NewGuid().ToString("N") };
             summaryDb.States.Add(summaryCountry);
             await summaryDb.SaveChangesAsync();

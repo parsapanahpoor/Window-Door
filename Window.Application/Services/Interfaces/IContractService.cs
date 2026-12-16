@@ -11,6 +11,8 @@ using Window.Domain.ViewModels.Site.Inquiry;
 
 namespace Window.Application.Services.Interfaces
 {
+    public enum ContractAcceptanceResult { Failed, SubscriptionRequired, Accepted }
+
     public interface IContractService
     {
         #region Site Side
@@ -44,7 +46,7 @@ namespace Window.Application.Services.Interfaces
         Task<bool> DeclineRequestFromSeller(ulong requestId, ulong sellerId);
 
         //Accept Request From Seller
-        Task<bool> AcceptRequestFromSeller(ulong requestId, ulong sellerId);
+        Task<ContractAcceptanceResult> AcceptRequestFromSeller(ulong requestId, ulong sellerId);
 
         //Get Request By Request Id 
         Task<RequestForContract?> GetRequestByRequestId(ulong requestId);
