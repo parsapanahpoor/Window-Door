@@ -1978,13 +1978,35 @@ try
             }
             Console.WriteLine("PASS: zero-tariff approval activates once and creates one free period.");
             var inactiveState = MarketPersonalsInfoState.DisAcctiveMarketAccount;
+            var expiredAt = DateTime.Now.AddDays(-50);
+            var nextSubscriptionYear = new DateTime(DateTime.Now.Year + 1, 1, 2);
+            await using (var subscriptionDisplayDb = new WindowDbContext(options))
+            {
+                var period = await subscriptionDisplayDb.MarketChargeInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                period.EndDate = nextSubscriptionYear;
+                subscriptionDisplayDb.MarketUser.Add(new MarketUsers { UserId = initialOwner.Id, MarketId = initialMarket.Id, RoleId = 4 });
+                await subscriptionDisplayDb.SaveChangesAsync();
+
+                var subscriptionDisplay = await new SellerService(subscriptionDisplayDb, null!, null!, sender)
+                    .FillMarketChargeInfoViewModel(initialOwner.Id);
+                Check(subscriptionDisplay?.ChargeEndsAt == nextSubscriptionYear
+                    && subscriptionDisplay.DaysOfCharge == (int)Math.Ceiling((nextSubscriptionYear - DateTime.Now).TotalDays),
+                    "Subscription display uses the full date across a year boundary");
+            }
+
             await using (var expiredDb = new WindowDbContext(options))
             {
                 var store = await expiredDb.Market.SingleAsync(item => item.Id == initialMarket.Id);
                 var profile = await expiredDb.MarketPersonalInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
                 store.MarketPersonalsInfoState = profile.MarketPersonalsInfoState = inactiveState;
                 store.ActivationTariff = 1500;
+                var period = await expiredDb.MarketChargeInfo.SingleAsync(item => item.MarketId == initialMarket.Id);
+                period.StartDate = expiredAt.AddDays(-30);
+                period.EndDate = expiredAt;
                 await expiredDb.SaveChangesAsync();
+                var subscriptionDisplay = await new SellerService(expiredDb, null!, null!, sender)
+                    .FillMarketChargeInfoViewModel(initialOwner.Id);
+                Check(subscriptionDisplay?.DaysOfCharge == 0, "Expired coverage never shows positive remaining days");
             }
 
             var chargeFailure = new FailAfterLegacyChargeSaveInterceptor();
@@ -2016,6 +2038,7 @@ try
                     "Failed legacy charge leaves no new period");
             }
 
+            var renewalStartedAt = DateTime.Now;
             await using (var renewalDb = new WindowDbContext(options))
             {
                 var service = new SellerService(renewalDb, null!, null!, sender);
@@ -2030,9 +2053,10 @@ try
                 Check(store.MarketPersonalsInfoState == MarketPersonalsInfoState.ActiveMarketAccount
                     && profile.MarketPersonalsInfoState == store.MarketPersonalsInfoState && store.ActivationTariff == 0,
                     "Legacy renewal activates both records and clears the tariff");
-                Check(periods.Count == 2 && periods[1].StartDate == periods[0].EndDate
+                Check(periods.Count == 2 && periods[1].StartDate >= renewalStartedAt
+                    && periods[1].StartDate == periods[1].CreateDate
                     && periods[1].EndDate == periods[1].StartDate.AddDays(30) && periods[1].Price == 1500,
-                    "Legacy renewal saves one 30-day period at the original tariff");
+                    "Renewal after a 50-day gap starts immediately and grants 30 days at the original tariff");
             }
             Console.WriteLine("PASS: legacy charge keeps store and profile states in sync and rolls back on failure.");
 
@@ -2044,7 +2068,6 @@ try
                 store.ActivationTariff = 2500;
                 foreach (var period in await quoteDb.MarketChargeInfo.Where(item => item.MarketId == initialMarket.Id).ToListAsync())
                     period.CurrentAccountCharge = false;
-                quoteDb.MarketUser.Add(new MarketUsers { UserId = initialOwner.Id, MarketId = initialMarket.Id, RoleId = 4 });
                 await quoteDb.SaveChangesAsync();
             }
 
