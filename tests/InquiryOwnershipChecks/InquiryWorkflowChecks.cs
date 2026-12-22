@@ -118,7 +118,10 @@ internal static class InquiryWorkflowChecks
                 Check(await service.InitialResultOfUserInquiry(10, 100, 100, 1, null, token, token), "Fill the basket to four items.");
         }
         var insertions = await Task.WhenAll(AddInSeparateContext(), AddInSeparateContext());
-        Check(insertions.Count(added => added) == 1, "Exactly one parallel request may add the fifth item.");
+        Check(insertions.All(added => added), "Both parallel fifth and sixth items must persist.");
+        Check(await seed.logInquiryForUserDetails.CountAsync(row => row.LogInquiryForUserId == inquiry.Id && !row.IsDelete) == 6,
+            "Expected six active rows.");
+        await CheckPrice(seed, inquiry.Id, 5600);
 
         seed.MarketUser.Add(new MarketUsers { UserId = seller.Id, MarketId = market.Id, RoleId = 3 });
         await seed.SaveChangesAsync();
@@ -171,7 +174,7 @@ internal static class InquiryWorkflowChecks
         Check(FilterLogForInquiryViewModel.TryReadDate("۱۴۰۵/۰۹/۰۱", out var date)
             && date == new DateTime(2026, 11, 22), "Persian digits and Jalali date must parse.");
         Check(!FilterLogForInquiryViewModel.TryReadDate("1405/12/30", out _), "Invalid Jalali dates must be rejected.");
-        Console.WriteLine("PASS: basket reference price, incomplete coverage, edit/delete repricing, tariff once, item limit and Jalali date parsing.");
+        Console.WriteLine("PASS: basket reference price, incomplete coverage, edit/delete repricing, tariff once, six-row concurrent basket and Jalali date parsing.");
 
         await CheckUnlimitedProducts(seed, country, state, city, glass);
 

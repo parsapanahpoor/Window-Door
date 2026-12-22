@@ -655,10 +655,6 @@ public class InquryService : IInquiryService
             item => item.LogInquiryForUserId == userLog.Id && item.ClientRequestId == clientRequestId))
             return true;
 
-        var itemCount = await _context.logInquiryForUserDetails
-            .CountAsync(item => item.LogInquiryForUserId == userLog.Id && !item.IsDelete);
-        if (itemCount >= 5) return false;
-
         #region Add Log Detail
 
         LogInquiryForUserDetail logDetail = new LogInquiryForUserDetail()
@@ -779,6 +775,7 @@ public class InquryService : IInquiryService
         var scores = (await _context.CalculatedSellersScores.AsNoTracking().Where(score => !score.IsDelete && sellerIds.Contains(score.UserSellerId))
             .OrderByDescending(score => score.Id).ToListAsync()).ToLookup(score => score.UserSellerId);
 
+        var neededSegments = sampleIds.SelectMany(id => requiredSegments[id]).Distinct().ToArray();
         foreach (var sellerId in sellerIds)
         {
             var glassPrice = glassBySeller[sellerId].FirstOrDefault()?.Price;
@@ -790,7 +787,7 @@ public class InquryService : IInquiryService
                     .Select(group => group.OrderByDescending(rate => rate.Id).First()).Where(rate => rate.Price > 0).ToList();
                 if (segmentRates.Count == 0) continue;
                 var pricedSegments = segmentRates.Select(rate => rate.SegmentId).ToHashSet();
-                if (items.Any(item => requiredSegments[item.SampleId!.Value].Any(segment => !pricedSegments.Contains(segment)))) continue;
+                if (neededSegments.Any(segment => !pricedSegments.Contains(segment))) continue;
 
                 var prices = items.Select(item => CalculateSamplePrice(item.SampleId!.Value, item.Height!.Value, item.Width!.Value,
                     item.CountOfSample, item.KatibeSize, segmentRates, glassPrice.Value)).ToArray();
