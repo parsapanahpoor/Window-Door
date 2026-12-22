@@ -345,3 +345,7 @@ After each task append a concise outcome with commit/evidence, tests executed, u
 - Migration: 20261207200943_AddSellerFirstMonthPayment. Isolated SQL checks cover zero-fee activation, both payment/approval orders, receipt preservation, cancellation, ownership and replay with an offline gateway.
 
 - The admin seller queue shows the seller avatar again. The case page supports explicit status changes outside the review queue, rejects stale status/cycle submissions, and requires a valid entitlement for direct activation. First-month approval remains responsible for creating the initial entitlement.
+
+## Inquiry product quotas (INQ-27) — 2026-12-22
+- Owner approved removing all seller-type product quantity ceilings for inquiry pricing. Both ProductService preflight methods now retain their existence checks without counting products. Brand/material selection, active-store creation, pricing validation and ownership rules are unchanged. No schema change or deployment.
+- Added isolated InquiryOwnershipChecks regression for all three seller types, positive persisted rates and invalid brands/inactive-store creation. CI compiles the runner; isolated SQL/browser acceptance remains pending.

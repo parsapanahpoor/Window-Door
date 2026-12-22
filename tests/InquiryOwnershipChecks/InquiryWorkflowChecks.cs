@@ -173,6 +173,8 @@ internal static class InquiryWorkflowChecks
         Check(!FilterLogForInquiryViewModel.TryReadDate("1405/12/30", out _), "Invalid Jalali dates must be rejected.");
         Console.WriteLine("PASS: basket reference price, incomplete coverage, edit/delete repricing, tariff once, item limit and Jalali date parsing.");
 
+        await CheckUnlimitedProducts(seed, country, state, city, glass);
+
         async Task SetRate(int value)
         {
             await using var context = new WindowDbContext(options);
@@ -190,6 +192,75 @@ internal static class InquiryWorkflowChecks
             await using var context = new WindowDbContext(options);
             return await new InquryService(context, null!).InitialResultOfUserInquiry(10, 100, 100, 1, null, token, token);
         }
+    }
+
+    private static async Task CheckUnlimitedProducts(WindowDbContext context, State country, State state, State city, Glass glass)
+    {
+        var upvcBrands = Enumerable.Range(1, 6).Select(i =>
+            new MainBrand { BrandName = $"Quota UPVC {i}", UPVC = true }).ToArray();
+        var aluminiumBrands = Enumerable.Range(1, 4).Select(i =>
+            new MainBrand { BrandName = $"Quota aluminium {i}", Alominum = true }).ToArray();
+        var mixedBrand = new MainBrand { BrandName = "Quota dual", UPVC = true, Alominum = true };
+        var deletedBrand = new MainBrand { BrandName = "Quota deleted", UPVC = true, IsDelete = true };
+        var segment = new Segment { SegmentName = "Quota fixture part", Aluminum = true, UPVC = true };
+        context.MainBrands.AddRange(upvcBrands.Concat(aluminiumBrands).Append(mixedBrand).Append(deletedBrand));
+        context.Segments.Add(segment);
+        await context.SaveChangesAsync();
+
+        foreach (var type in new[] { SellerType.UPC, SellerType.Aluminium, SellerType.UPVCAlminium })
+        {
+            var seller = new User
+            {
+                Username = $"Quota {type}", Mobile = $"0910000098{(int)type}", Password = "fixture",
+                IsMobileConfirm = true, EmailActivationCode = "fixture", MobileActivationCode = "fixture"
+            };
+            var market = new Market
+            {
+                User = seller, MarketName = $"Quota {type}",
+                MarketPersonalsInfoState = MarketPersonalsInfoState.ActiveMarketAccount
+            };
+            context.MarketPersonalInfo.Add(new MarketPersonalInfo
+            {
+                Market = market, User = seller, Country = country, State = state, City = city, SellerType = type,
+                MarketPersonalsInfoState = MarketPersonalsInfoState.ActiveMarketAccount,
+                PhotoOfBusinessLicense = "fixture", PhotoOfNationalCode = "fixture",
+                CompanyName = "fixture", CompanyLogo = "fixture", Resume = "fixture",
+                PeriodTimesOfWork = "fixture", WorkAddress = "fixture"
+            });
+            await context.SaveChangesAsync();
+            context.MarketUser.Add(new MarketUsers { UserId = seller.Id, MarketId = market.Id, RoleId = 3 });
+            await context.SaveChangesAsync();
+
+            var pricing = new ProductService(context);
+            var allowedBrands = (await pricing.LoadBrandsForCreateProductFromSellerSide(seller.Id))!;
+            var brands = type switch
+            {
+                SellerType.UPC => upvcBrands,
+                SellerType.Aluminium => aluminiumBrands,
+                _ => upvcBrands.Concat(aluminiumBrands).Append(mixedBrand).ToArray()
+            };
+            foreach (var brand in brands)
+            {
+                Check(allowedBrands.Any(item => item.Id == brand.Id), $"{type}: intended brand is selectable.");
+                Check(await pricing.GetSellerTypeForValidAddProduct(seller.Id), $"{type}: no legacy product quota.");
+                Check(await pricing.GetSellerTypeForValidAddProductStep2(seller.Id, brand.Id), $"{type}: no product quota at POST validation.");
+                var id = await pricing.CreateProduct(new() { BrandId = brand.Id }, seller.Id);
+                Check(id != 0, $"{type}: create another product.");
+                Check(await pricing.AddPricingForSegment(id, segment.Id, 125, seller.Id), $"{type}: price the new product.");
+                Check(await context.SegmentPricings.AnyAsync(rate => rate.ProductId == id && rate.SegmentId == segment.Id && rate.Price == 125 && !rate.IsDelete),
+                    $"{type}: rate is persisted.");
+            }
+            Check(await context.Products.CountAsync(product => product.UserId == seller.Id && !product.IsDelete) == brands.Length,
+                $"{type}: all products beyond the previous quota are persisted.");
+            Check(await pricing.AddPricingForGlass(glass.Id, 175, seller.Id), $"{type}: glass pricing still works.");
+            Check(!await pricing.GetSellerTypeForValidAddProductStep2(seller.Id, deletedBrand.Id), "Deleted brands remain invalid.");
+            Check(!await pricing.GetSellerTypeForValidAddProductStep2(seller.Id, 0), "Missing brands remain invalid.");
+            Check(await pricing.CreateProduct(new() { BrandId = deletedBrand.Id }, seller.Id) == 0, "Deleted brand cannot be used directly.");
+            market.MarketPersonalsInfoState = MarketPersonalsInfoState.DisAcctiveMarketAccount;
+            await context.SaveChangesAsync();
+            Check(await pricing.CreateProduct(new() { BrandId = brands[0].Id }, seller.Id) == 0, "Inactive store cannot create a product.");
+        }
+        Console.WriteLine("PASS: no inquiry product quota for UPVC, aluminium or mixed sellers; positive rates persist.");
     }
 
     private static async Task CheckPrice(WindowDbContext context, ulong inquiryId, double expected)
