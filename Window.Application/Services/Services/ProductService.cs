@@ -414,28 +414,7 @@ namespace Window.Application.Services.Services
 
             #endregion
 
-            #region Get User Product Count 
-
-            var count = await _context.Products.CountAsync(p => !p.IsDelete && p.UserId == market.UserId);
-
-            #endregion
-
-            if (sellerInfo.SellerType == Domain.Enums.SellerType.SellerType.Aluminium)
-            {
-                if (count >= 2)
-                {
-                    return false;
-                }
-            }
-
-            if (sellerInfo.SellerType == Domain.Enums.SellerType.SellerType.UPC)
-            {
-                if (count >= 5)
-                {
-                    return false;
-                }
-            }
-
+            // Product creation has no per-seller quantity limit.
             return true;
         }
 
@@ -456,12 +435,6 @@ namespace Window.Application.Services.Services
 
             #endregion
 
-            #region Get User Product Count 
-
-            var count = await _context.Products.CountAsync(p => !p.IsDelete && p.UserId == market.UserId);
-
-            #endregion
-
             #region Get Brand By Id
 
             var barnd = await _context.MainBrands.FirstOrDefaultAsync(p => !p.IsDelete && p.Id == brandId);
@@ -469,47 +442,7 @@ namespace Window.Application.Services.Services
 
             #endregion
 
-            if (sellerInfo.SellerType == Domain.Enums.SellerType.SellerType.Aluminium)
-            {
-                if (count >= 2)
-                {
-                    return false;
-                }
-            }
-
-            if (sellerInfo.SellerType == Domain.Enums.SellerType.SellerType.UPC)
-            {
-                if (count >= 3)
-                {
-                    return false;
-                }
-            }
-
-            if (sellerInfo.SellerType == Domain.Enums.SellerType.SellerType.UPVCAlminium)
-            {
-                if (count >= 5)
-                {
-                    return false;
-                }
-
-                if (barnd.UPVC && !barnd.Alominum)
-                {
-                    if (await _context.Products.Include(p => p.MainBrand).CountAsync(p => !p.IsDelete && p.UserId == market.UserId && p.MainBrand.UPVC && !p.MainBrand.Alominum) >= 3)
-                    {
-                        return false;
-                    }
-                }
-
-                if (!barnd.UPVC && barnd.Alominum)
-                {
-                    if (await _context.Products.Include(p => p.MainBrand).CountAsync(p => !p.IsDelete && p.UserId == market.UserId && p.MainBrand.Alominum && !p.MainBrand.UPVC) >= 2)
-                    {
-                        return false;
-                    }
-                }
-              
-            }
-
+            // All seller types may register any number of eligible products.
             return true;
         }
 

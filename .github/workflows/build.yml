@@ -26,6 +26,9 @@ jobs:
         shell: pwsh
         run: ./scripts/dev.ps1 Verify
 
+      - name: Build inquiry regression checks
+        run: dotnet build tests/InquiryOwnershipChecks -c Release
+
       - name: Check password recovery with an offline provider
         run: dotnet run --project tests/PasswordRecoveryChecks -c Release
 
