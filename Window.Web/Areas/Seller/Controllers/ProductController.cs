@@ -63,7 +63,7 @@ public class ProductController : SellerBaseController
 
         if (!await _productService.GetSellerTypeForValidAddProductStep2(User.GetUserId() , model.BrandId))
         {
-            TempData[ErrorMessage] = "کاربر عزیز شما حد مجاز برای درج محصول را تکمبل کرده اید . ";
+            TempData[ErrorMessage] = "اطلاعات فروشگاه یا برند انتخاب‌شده معتبر نیست.";
             return RedirectToAction(nameof(FilterProducts));
         }
 
