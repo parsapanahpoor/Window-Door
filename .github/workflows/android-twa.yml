@@ -12,12 +12,17 @@ permissions:
 
 jobs:
   unsigned-release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Prepare Android SDK packages
-        run: sdkmanager "platforms;android-31" "build-tools;30.0.2"
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$manager"
+          "$manager" --sdk_root="$SDK_ROOT" "platforms;android-31" "build-tools;30.0.2"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,7 +41,7 @@ jobs:
           "$aapt" dump badging "$apk" > /tmp/twa-badging.txt
           cat /tmp/twa-badging.txt
           grep -F "package: name='ir.panjerehyab.twa' versionCode='2' versionName='1.0.0.1'" /tmp/twa-badging.txt
-          "$aapt" dump resources "$apk" > /tmp/twa-resources.txt
+          "$aapt" dump --values resources "$apk" > /tmp/twa-resources.txt
           grep -F 'https://panjerehyab.com/?utm_source=homescreen' /tmp/twa-resources.txt
           grep -F 'https://panjerehyab.com/Site/Manifest/manifest.json' /tmp/twa-resources.txt
           if grep -F 'panjerehyab.ir' /tmp/twa-resources.txt; then exit 1; fi
