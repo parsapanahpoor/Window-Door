@@ -1,0 +1,53 @@
+name: Android TWA
+
+on:
+  pull_request:
+    paths:
+      - 'android/twa/**'
+      - '.github/workflows/android-twa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unsigned-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Android SDK packages
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$manager"
+          "$manager" --sdk_root="$SDK_ROOT" "platforms;android-31" "build-tools;30.0.2"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+      - name: Build unsigned release
+        working-directory: android/twa
+        run: bash ./gradlew --no-daemon :app:assembleRelease
+      - name: Inspect compiled APK
+        working-directory: android/twa
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$apk"
+          aapt="$ANDROID_HOME/build-tools/30.0.2/aapt"
+          "$aapt" dump badging "$apk" > /tmp/twa-badging.txt
+          cat /tmp/twa-badging.txt
+          grep -F "package: name='ir.panjerehyab.twa' versionCode='2' versionName='1.0.0.1'" /tmp/twa-badging.txt
+          "$aapt" dump --values resources "$apk" > /tmp/twa-resources.txt
+          grep -F 'https://panjerehyab.com/?utm_source=homescreen' /tmp/twa-resources.txt
+          grep -F 'https://panjerehyab.com/Site/Manifest/manifest.json' /tmp/twa-resources.txt
+          if grep -F 'panjerehyab.ir' /tmp/twa-resources.txt; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: panjerehyab-twa-unsigned
+          path: android/twa/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
