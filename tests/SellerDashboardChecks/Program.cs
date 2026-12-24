@@ -259,6 +259,22 @@ app.MapGet("/__seller-flash", (HttpContext context, ITempDataDictionaryFactory f
 await app.StartAsync();
 
 var baseUrl = new Uri(app.Urls.Single());
+using (var dalClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = baseUrl })
+using (var dalResponse = await dalClient.GetAsync("/.well-known/assetlinks.json"))
+{
+    Require(dalResponse.StatusCode == System.Net.HttpStatusCode.OK, "anonymous TWA asset links endpoint returns 200 without redirects");
+    Require(dalResponse.Content.Headers.ContentType?.MediaType == "application/json", "TWA asset links JSON content type");
+    using var dalJson = System.Text.Json.JsonDocument.Parse(await dalResponse.Content.ReadAsStringAsync());
+    var statement = dalJson.RootElement[0];
+    Require(statement.GetProperty("relation")[0].GetString() == "delegate_permission/common.handle_all_urls", "TWA relation");
+    var target = statement.GetProperty("target");
+    Require(target.GetProperty("namespace").GetString() == "android_app" &&
+        target.GetProperty("package_name").GetString() == "ir.panjerehyab.twa" &&
+        target.GetProperty("sha256_cert_fingerprints")[0].GetString() ==
+            "17:06:4A:14:AE:31:3D:71:97:54:18:52:87:97:D2:31:74:7C:31:75:1E:0E:76:DB:87:AD:C6:24:8D:DA:7F:C8",
+        "TWA package and signing certificate match the archived APK");
+    Console.WriteLine("PASS: public Android Digital Asset Links endpoint.");
+}
 using var client = new HttpClient { BaseAddress = baseUrl };
 client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en-US,en;q=0.9");
 Require(await client.GetStringAsync("/__culture") == "fa-IR|fa-IR|GregorianCalendar|1.5", "Persian default and compatible numeric formatting");
