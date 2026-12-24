@@ -50,11 +50,12 @@ def twaManifest = [
 ]
 
 android {
-    compileSdkVersion 31
+    namespace 'ir.panjerehyab.twa'
+    compileSdkVersion 34
     defaultConfig {
         applicationId "ir.panjerehyab.twa"
         minSdkVersion 19
-        targetSdkVersion 31
+        targetSdkVersion 34
         versionCode 2
         versionName "1.0.0.1"
 
@@ -197,6 +198,6 @@ repositories {
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     
-        implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.4.0'
+        implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
     
 }
