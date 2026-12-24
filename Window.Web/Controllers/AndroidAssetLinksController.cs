@@ -15,7 +15,7 @@ public sealed class AndroidAssetLinksController : ControllerBase
     [HttpGet("/.well-known/assetlinks.json")]
     public IActionResult GetAssetLinks()
     {
-        return new JsonResult(new[]
+        return new JsonResult(new object[]
         {
             new
             {
@@ -25,6 +25,16 @@ public sealed class AndroidAssetLinksController : ControllerBase
                     @namespace = "android_app",
                     package_name = "ir.panjerehyab.twa",
                     sha256_cert_fingerprints = new[] { SigningCertificateSha256 }
+                }
+            },
+            // Cafe Bazaar checks this separate statement during TWA submission.
+            new
+            {
+                relation = new[] { "check_validation" },
+                target = new
+                {
+                    @namespace = "cafebazaar_twa",
+                    package_name = "ir.panjerehyab.twa"
                 }
             }
         });

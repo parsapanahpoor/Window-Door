@@ -273,7 +273,13 @@ using (var dalResponse = await dalClient.GetAsync("/.well-known/assetlinks.json"
         target.GetProperty("sha256_cert_fingerprints")[0].GetString() ==
             "17:06:4A:14:AE:31:3D:71:97:54:18:52:87:97:D2:31:74:7C:31:75:1E:0E:76:DB:87:AD:C6:24:8D:DA:7F:C8",
         "TWA package and signing certificate match the archived APK");
-    Console.WriteLine("PASS: public Android Digital Asset Links endpoint.");
+    Require(dalJson.RootElement.GetArrayLength() == 2, "Android and Bazaar statements are separate");
+    var bazaar = dalJson.RootElement[1];
+    Require(bazaar.GetProperty("relation")[0].GetString() == "check_validation" &&
+        bazaar.GetProperty("target").GetProperty("namespace").GetString() == "cafebazaar_twa" &&
+        bazaar.GetProperty("target").GetProperty("package_name").GetString() == "ir.panjerehyab.twa",
+        "Cafe Bazaar TWA validation statement");
+    Console.WriteLine("PASS: public Android and Bazaar Digital Asset Links endpoint.");
 }
 using var client = new HttpClient { BaseAddress = baseUrl };
 client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en-US,en;q=0.9");
