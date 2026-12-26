@@ -95,7 +95,7 @@ public static class SellerDocumentImage
 
                 image.AutoOrient();
                 image.BackgroundColor = MagickColors.White;
-                image.Alpha(AlphaOption.Remove);
+                image.Alpha(AlphaAction.Remove);
                 image.ColorSpace = ColorSpace.sRGB;
                 image.Strip();
                 image.Quality = 92;

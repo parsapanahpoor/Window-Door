@@ -68,7 +68,7 @@ builder.Services.AddScoped(provider =>
         {
             CompanyName = "فروشگاه نمونه", NationalCode = "0123456789", PeriodTimesOfWork = "۸ تا ۱۶",
             CountryId = 1, StateId = 2, CityId = 3, Resume = "رزومهٔ نمونه", WorkAddress = "آدرس نمونه",
-            PhotoOfBusinessLicense = "license.jpg", PhotoOfNationalCode = "national.jpg", CompanyLogo = "logo.jpg",
+            PhotoOfBusinessLicense = "license.jpg", PhotoOfNationalCode = fixture == "private-docs" ? "private-00000000000000000000000000000001.jpg" : "national.jpg", CompanyLogo = "logo.jpg",
             MarketPersonalsInfoState = fixture switch
             {
                 "review" => MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
@@ -721,6 +721,37 @@ await Assertions.Expect(page.Locator("[data-valmsg-for=PhotoOfNationalCode]")).T
 Require(await page.Locator("#UserAvatar1").EvaluateAsync<int>("input => input.files.length") == 1 &&
     await page.Locator("#UserAvatar3").EvaluateAsync<int>("input => input.files.length") == 1, "initial form retains valid documents after server validation");
 await Assertions.Expect(page.Locator("#NationalCode")).ToHaveValueAsync("0123456789");
+await page.Locator("#UserAvatar2").SetInputFilesAsync(goodPhoto);
+await page.EvaluateAsync("void window.sellerProfileSubmit.submit()");
+await page.WaitForURLAsync(new Uri(baseUrl, "/Seller/SellerPersonalInfo/ListOfPersonalInfo").AbsoluteUri);
+
+// Protected retrieval: synthetic image, owner-only access, no public static copy.
+var privateTestFolder = Path.Combine(Path.GetTempPath(), "seller-private-http-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(privateTestFolder);
+var previousPrivateFolder = Environment.GetEnvironmentVariable("WINDOW_SELLER_PRIVATE_DOCUMENT_PATH");
+Environment.SetEnvironmentVariable("WINDOW_SELLER_PRIVATE_DOCUMENT_PATH", privateTestFolder);
+try
+{
+    var privateFile = Path.Combine(privateTestFolder, "private-00000000000000000000000000000001.jpg");
+    using (var stream = File.Create(privateFile))
+        pngImage.Save(stream, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder());
+    var privateUrl = new Uri(baseUrl, "/Seller/SellerDocument/Read/national-card").AbsoluteUri;
+    var ownerHeaders = new Dictionary<string, string> { ["X-Seller-Fixture"] = "private-docs" };
+    var documentResponse = await page.APIRequest.GetAsync(privateUrl, new() { Headers = ownerHeaders });
+    Require(documentResponse.Status == 200 && documentResponse.Headers["cache-control"].Contains("no-store"),
+        "owner can retrieve their private image with no-store");
+    Require((await page.APIRequest.GetAsync(privateUrl, new() { Headers = new Dictionary<string, string> { ["X-Seller-Fixture"] = "employee" } })).Status == 403,
+        "employee cannot retrieve owner identity documents");
+    Require((await page.APIRequest.GetAsync(privateUrl, new() { Headers = new Dictionary<string, string> { ["X-Seller-Fixture"] = "pending" } })).Status == 404,
+        "seller without profile cannot retrieve another seller document");
+    Require((await page.APIRequest.GetAsync(new Uri(baseUrl, "/content/images/SellerInfo/main/private-00000000000000000000000000000001.jpg").AbsoluteUri,
+        new() { Headers = ownerHeaders })).Status == 404, "private identity image has no public static path");
+}
+finally
+{
+    Environment.SetEnvironmentVariable("WINDOW_SELLER_PRIVATE_DOCUMENT_PATH", previousPrivateFolder);
+    Directory.Delete(privateTestFolder, recursive: true);
+}
 await page.SetViewportSizeAsync(320, 720);
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "review" });

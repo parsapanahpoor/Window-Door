@@ -70,6 +70,28 @@ public class SellerPersonalInfoController : SellerBaseController
     // Explicit opt-in; regular navigation and non-JavaScript clients keep the existing HTML contract.
     private bool IsProfileAsyncRequest => Request.Headers["X-Seller-Profile-Request"] == "1";
 
+    private IActionResult ProfileFailure(Func<IActionResult> fallback)
+    {
+        // Whitelist field names; never log raw submitted values, filenames, account
+        // identifiers, ModelState messages or exception text.
+        string[] knownFields =
+        [
+            "NationalCode", "CompanyName", "SellerType", "PeriodTimesOfWork",
+            "Resume", "WorkAddress", "CountryId", "StateId", "CityId",
+            "PhotoOfBusinessLicense", "PhotoOfNationalCode", "CompanyLogo",
+            "ImageOfBusinessLicense", "ImageOfNationalCode", "ImageCompanyLogo"
+        ];
+        var invalidFields = ModelState.Where(x => x.Value?.Errors.Count > 0)
+            .Select(x => knownFields.FirstOrDefault(field => string.Equals(field, x.Key, StringComparison.OrdinalIgnoreCase)) ?? "General")
+            .Distinct().ToArray();
+        var action = ControllerContext.ActionDescriptor.ActionName == nameof(AddPersonalInfo)
+            ? nameof(AddPersonalInfo) : nameof(UpdateSellerPersonlInfo);
+        HttpContext.RequestServices.GetRequiredService<ILogger<SellerPersonalInfoController>>()
+            .LogWarning("SellerProfileRejected: Action={Action}; Fields={Fields}", action, string.Join(",", invalidFields));
+        if (!IsProfileAsyncRequest) return fallback();
+        return ProfileErrors();
+    }
+
     private IActionResult ProfileErrors()
     {
         Response.Headers.CacheControl = "no-store";
@@ -165,7 +187,7 @@ public class SellerPersonalInfoController : SellerBaseController
             ViewData["States"] = await _stateService.GetStateChildren(info.CountryId);
             ViewData["Cities"] = await _stateService.GetStateChildren(info.StateId);
 
-            return IsProfileAsyncRequest ? ProfileErrors() : View(info);
+            return ProfileFailure(() => View(info));
         }
 
         #endregion
@@ -195,7 +217,7 @@ public class SellerPersonalInfoController : SellerBaseController
         ViewData["States"] = await _stateService.GetStateChildren(info.CountryId);
         ViewData["Cities"] = await _stateService.GetStateChildren(info.StateId);
 
-        return IsProfileAsyncRequest ? ProfileErrors() : View(info);
+        return ProfileFailure(() => View(info));
     }
 
     #endregion
@@ -549,7 +571,7 @@ public class SellerPersonalInfoController : SellerBaseController
         await SetWizardFlagsAsync(isInitial);
 
         if (!ModelState.IsValid)
-            return IsProfileAsyncRequest ? ProfileErrors() : View(nameof(ListOfPersonalInfo), model);
+            return ProfileFailure(() => View(nameof(ListOfPersonalInfo), model));
 
         var result = await _sellerService.UpdateSellerPersonalInfoFromSellerPanel(model, userId, submitForReview);
         if (result == UpdateSellerPersonalInfoResul.Success)
@@ -575,7 +597,7 @@ public class SellerPersonalInfoController : SellerBaseController
         else
             ModelState.AddModelError(string.Empty, "ذخیره یا ارسال تغییرات ممکن نشد. دوباره تلاش کنید.");
 
-        if (IsProfileAsyncRequest) return ProfileErrors();
+        if (IsProfileAsyncRequest) return ProfileFailure(() => View(nameof(ListOfPersonalInfo), model));
 
         if (isInitial)
         {
