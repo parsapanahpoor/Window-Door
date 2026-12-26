@@ -67,11 +67,35 @@ public class SellerPersonalInfoController : SellerBaseController
 
     #endregion
 
+    // Explicit opt-in; regular navigation and non-JavaScript clients keep the existing HTML contract.
+    private bool IsProfileAsyncRequest => Request.Headers["X-Seller-Profile-Request"] == "1";
+
+    private IActionResult ProfileErrors()
+    {
+        Response.Headers.CacheControl = "no-store";
+        var errors = ModelState.Where(x => x.Value?.Errors.Count > 0)
+            .ToDictionary(x => x.Key, x => x.Value!.Errors.Select(e =>
+                string.IsNullOrWhiteSpace(e.ErrorMessage)
+                    ? "مقدار واردشده معتبر نیست." : e.ErrorMessage).ToArray());
+        return UnprocessableEntity(new { errors });
+    }
+
+    private IActionResult ProfileSuccess(string? redirectUrl)
+    {
+        if (IsProfileAsyncRequest)
+        {
+            Response.Headers.CacheControl = "no-store";
+            return Json(new { redirectUrl });
+        }
+        return LocalRedirect(redirectUrl ?? Url.Action(nameof(ListOfPersonalInfo))!);
+    }
+
     #region Add Pesonal Informations
 
     [HttpGet]
     public async Task<IActionResult> AddPersonalInfo()
     {
+        if (!await _sellerService.IsSellerMaster(User.GetUserId())) return Forbid();
         #region Is Exist Personal Info
 
         if (await _sellerService.IsExistSellerPersonalInformations(User.GetUserId()))
@@ -89,43 +113,51 @@ public class SellerPersonalInfoController : SellerBaseController
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> AddPersonalInfo(AddSellerPersonalInfoViewModel info)
     {
+        if (!await _sellerService.IsSellerMaster(User.GetUserId())) return Forbid();
+
         #region Is Exist Personal Info
 
-        if (await _sellerService.IsExistSellerPersonalInformations(User.GetUserId()))
+        if (await _sellerService.IsExistAnySellerInfo(User.GetUserId()))
         {
-            return RedirectToAction(nameof(ListOfPersonalInfo));
+            return ProfileSuccess(Url.Action(nameof(ListOfPersonalInfo)));
         }
 
         #endregion
 
         #region Model State Valid
 
-        if (info.CountryId == 0)
-            ModelState.AddModelError(nameof(info.CountryId), "کشور را انتخاب کنید.");
-        if (info.StateId == 0)
-            ModelState.AddModelError(nameof(info.StateId), "استان را انتخاب کنید.");
-        if (info.CityId == 0)
-            ModelState.AddModelError(nameof(info.CityId), "شهر را انتخاب کنید.");
-        if (info.NationalCode <= 0)
-            ModelState.AddModelError(nameof(info.NationalCode), "کد ملی را وارد کنید.");
+        ViewData["Countries"] = await _stateService.GetAllCountries();
+        ViewData["States"] = await _stateService.GetStateChildren(info.CountryId);
+        ViewData["Cities"] = await _stateService.GetStateChildren(info.StateId);
+        if (!((IEnumerable<Window.Domain.ViewModels.Common.SelectListViewModel>)ViewData["Countries"]!).Any(x => x.Id == info.CountryId))
+            ModelState.AddModelError(nameof(info.CountryId), "کشور معتبری انتخاب کنید.");
+        if (!((IEnumerable<Window.Domain.ViewModels.Common.SelectListViewModel>)ViewData["States"]!).Any(x => x.Id == info.StateId))
+            ModelState.AddModelError(nameof(info.StateId), "استانی از کشور انتخاب‌شده وارد کنید.");
+        if (!((IEnumerable<Window.Domain.ViewModels.Common.SelectListViewModel>)ViewData["Cities"]!).Any(x => x.Id == info.CityId))
+            ModelState.AddModelError(nameof(info.CityId), "شهری از استان انتخاب‌شده وارد کنید.");
+        if (!Window.Domain.Validation.NationalCodeText.IsValid(info.NationalCode))
+            ModelState.AddModelError(nameof(info.NationalCode), "کد ملی باید دقیقاً ۱۰ رقم باشد.");
 
-        void ValidateRequiredImage(IFormFile? file, string key, string label)
+        IFormFile? ValidateRequiredImage(IFormFile? file, string key, string label)
         {
             if (file is null)
             {
                 ModelState.Remove(key);
                 ModelState.AddModelError(key, $"{label} الزامی است؛ لطفاً فایل را دوباره انتخاب کنید.");
             }
-            else if (!file.IsImage())
+            else if (SellerDocumentImage.TryNormalize(file, out var normalized, out var error))
+                return normalized;
+            else
             {
                 ModelState.Remove(key);
-                ModelState.AddModelError(key, $"{label} باید فایل JPG یا PNG باشد.");
+                ModelState.AddModelError(key, error);
             }
+            return file;
         }
 
-        ValidateRequiredImage(info.PhotoOfBusinessLicense, nameof(info.PhotoOfBusinessLicense), "عکس جواز کسب");
-        ValidateRequiredImage(info.PhotoOfNationalCode, nameof(info.PhotoOfNationalCode), "عکس کارت ملی");
-        ValidateRequiredImage(info.CompanyLogo, nameof(info.CompanyLogo), "لوگوی شرکت");
+        info.PhotoOfBusinessLicense = ValidateRequiredImage(info.PhotoOfBusinessLicense, nameof(info.PhotoOfBusinessLicense), "عکس جواز کسب");
+        info.PhotoOfNationalCode = ValidateRequiredImage(info.PhotoOfNationalCode, nameof(info.PhotoOfNationalCode), "عکس کارت ملی");
+        info.CompanyLogo = ValidateRequiredImage(info.CompanyLogo, nameof(info.CompanyLogo), "لوگوی شرکت");
 
         if (!ModelState.IsValid)
         {
@@ -133,7 +165,7 @@ public class SellerPersonalInfoController : SellerBaseController
             ViewData["States"] = await _stateService.GetStateChildren(info.CountryId);
             ViewData["Cities"] = await _stateService.GetStateChildren(info.StateId);
 
-            return View(info);
+            return IsProfileAsyncRequest ? ProfileErrors() : View(info);
         }
 
         #endregion
@@ -146,14 +178,14 @@ public class SellerPersonalInfoController : SellerBaseController
         {
             case AddSellerPersonalInfoResul.Success:
                 TempData[SuccessMessage] = "اطلاعات و مدارک فروشگاه ذخیره شد.";
-                return RedirectToAction(nameof(ListOfPersonalInfo));
+                return ProfileSuccess(Url.Action(nameof(ListOfPersonalInfo)));
 
             case AddSellerPersonalInfoResul.Faild:
                 ModelState.AddModelError(string.Empty, "ذخیرهٔ اطلاعات ممکن نشد. دوباره تلاش کنید.");
                 break;
 
             case AddSellerPersonalInfoResul.ImagesNotFound:
-                ModelState.AddModelError(string.Empty, "تصاویر انتخاب‌شده باید فایل معتبر JPG یا PNG باشند.");
+                ModelState.AddModelError(string.Empty, "تصاویر انتخاب‌شده معتبر نیستند. خطاهای مدارک را بررسی کنید.");
                 break;
         };
 
@@ -163,7 +195,7 @@ public class SellerPersonalInfoController : SellerBaseController
         ViewData["States"] = await _stateService.GetStateChildren(info.CountryId);
         ViewData["Cities"] = await _stateService.GetStateChildren(info.StateId);
 
-        return View(info);
+        return IsProfileAsyncRequest ? ProfileErrors() : View(info);
     }
 
     #endregion
@@ -484,37 +516,28 @@ public class SellerPersonalInfoController : SellerBaseController
             SetFieldError(nameof(model.StateId), "استانی از کشور انتخاب‌شده وارد کنید.");
         if (!((IEnumerable<Window.Domain.ViewModels.Common.SelectListViewModel>)ViewData["Cities"]!).Any(x => x.Id == model.CityId))
             SetFieldError(nameof(model.CityId), "شهری از استان انتخاب‌شده وارد کنید.");
-        if (model.NationalCode <= 0)
-            SetFieldError(nameof(model.NationalCode), "کد ملی را وارد کنید.");
+        if (!Window.Domain.Validation.NationalCodeText.IsValid(model.NationalCode))
+            SetFieldError(nameof(model.NationalCode), "کد ملی باید دقیقاً ۱۰ رقم باشد.");
         if (!Enum.IsDefined(model.SellerType))
             SetFieldError(nameof(model.SellerType), "نوع فروشنده را انتخاب کنید.");
 
-        void ValidateOptionalImage(IFormFile? file, string key, string label)
-        {
-            if (file is not null && !file.IsImage())
-                SetFieldError(key, $"{label} باید فایل JPG یا PNG باشد.");
-        }
-
-        void ValidateRequiredImage(IFormFile? file, string key, string label)
+        IFormFile? ValidateImage(IFormFile? file, string key, string label)
         {
             if (file is null)
-                SetFieldError(key, $"{label} الزامی است؛ لطفاً فایل را دوباره انتخاب کنید.");
-            else if (!file.IsImage())
-                SetFieldError(key, $"{label} باید فایل JPG یا PNG باشد.");
+            {
+                if (isInitial)
+                    SetFieldError(key, $"{label} الزامی است؛ لطفاً فایل را انتخاب کنید.");
+                return null;
+            }
+            if (SellerDocumentImage.TryNormalize(file, out var normalized, out var error))
+                return normalized;
+            SetFieldError(key, error);
+            return file;
         }
 
-        if (isInitial)
-        {
-            ValidateRequiredImage(model.ImageOfNationalCode, nameof(model.ImageOfNationalCode), "عکس کارت ملی");
-            ValidateRequiredImage(model.ImageOfBusinessLicense, nameof(model.ImageOfBusinessLicense), "عکس جواز کسب");
-            ValidateRequiredImage(model.ImageCompanyLogo, nameof(model.ImageCompanyLogo), "لوگوی شرکت");
-        }
-        else
-        {
-            ValidateOptionalImage(model.ImageOfNationalCode, nameof(model.ImageOfNationalCode), "عکس کارت ملی");
-            ValidateOptionalImage(model.ImageOfBusinessLicense, nameof(model.ImageOfBusinessLicense), "عکس جواز کسب");
-            ValidateOptionalImage(model.ImageCompanyLogo, nameof(model.ImageCompanyLogo), "لوگوی شرکت");
-        }
+        model.ImageOfNationalCode = ValidateImage(model.ImageOfNationalCode, nameof(model.ImageOfNationalCode), "عکس کارت ملی");
+        model.ImageOfBusinessLicense = ValidateImage(model.ImageOfBusinessLicense, nameof(model.ImageOfBusinessLicense), "عکس جواز کسب");
+        model.ImageCompanyLogo = ValidateImage(model.ImageCompanyLogo, nameof(model.ImageCompanyLogo), "لوگوی شرکت");
 
         async Task SetWizardFlagsAsync(bool initial)
         {
@@ -526,7 +549,7 @@ public class SellerPersonalInfoController : SellerBaseController
         await SetWizardFlagsAsync(isInitial);
 
         if (!ModelState.IsValid)
-            return View(nameof(ListOfPersonalInfo), model);
+            return IsProfileAsyncRequest ? ProfileErrors() : View(nameof(ListOfPersonalInfo), model);
 
         var result = await _sellerService.UpdateSellerPersonalInfoFromSellerPanel(model, userId, submitForReview);
         if (result == UpdateSellerPersonalInfoResul.Success)
@@ -536,21 +559,23 @@ public class SellerPersonalInfoController : SellerBaseController
                 TempData[SuccessMessage] = "پرونده برای بررسی پشتیبانی ارسال شد.";
                 var market = await _sellerService.GetMarketByUserId(userId);
                 if (market is not null && market.UserId == userId && SellerFirstMonth.CanPay(market))
-                    return RedirectToAction(nameof(MarketChargeInformation));
+                    return ProfileSuccess(Url.Action(nameof(MarketChargeInformation)));
 
-                return RedirectToAction("Index", "Home", new { area = "Seller" });
+                return ProfileSuccess(Url.Action("Index", "Home", new { area = "Seller" }));
             }
 
             TempData[SuccessMessage] = "تغییرات اطلاعات فروشگاه ذخیره شد.";
-            return RedirectToAction(nameof(ListOfPersonalInfo));
+            return ProfileSuccess(Url.Action(nameof(ListOfPersonalInfo)));
         }
 
         if (result == UpdateSellerPersonalInfoResul.SubmissionNotAllowed)
             ModelState.AddModelError(string.Empty, "ارسال نهایی برای وضعیت فعلی پرونده مجاز نیست.");
         else if (result == UpdateSellerPersonalInfoResul.ImagesNotFound)
-            ModelState.AddModelError(string.Empty, "تصاویر انتخاب‌شده باید فایل معتبر JPG یا PNG باشند.");
+            ModelState.AddModelError(string.Empty, "تصاویر انتخاب‌شده معتبر نیستند. خطاهای مدارک را بررسی کنید.");
         else
             ModelState.AddModelError(string.Empty, "ذخیره یا ارسال تغییرات ممکن نشد. دوباره تلاش کنید.");
+
+        if (IsProfileAsyncRequest) return ProfileErrors();
 
         if (isInitial)
         {

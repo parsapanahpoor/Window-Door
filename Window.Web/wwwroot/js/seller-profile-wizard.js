@@ -3,7 +3,7 @@
     if (!root) return;
 
     const order = ['info', 'links', 'samples'];
-    const sections = Array.from(root.querySelectorAll('[data-wizard-step]'));
+    const sections = () => Array.from(root.querySelectorAll('[data-wizard-step]'));
     const stepButtons = Array.from(root.querySelectorAll('[data-wizard-target]'));
     const previous = root.querySelector('[data-wizard-prev]');
     const next = root.querySelector('[data-wizard-next]');
@@ -22,7 +22,7 @@
         current = step;
         root.dataset.wizardReady = 'true';
 
-        sections.forEach(section => {
+        sections().forEach(section => {
             section.hidden = section.dataset.wizardStep !== step;
         });
 
@@ -36,7 +36,7 @@
         previous.hidden = step === 'info';
         next.hidden = step === 'samples';
 
-        const heading = sections.find(section => section.dataset.wizardStep === step)?.querySelector('h2');
+        const heading = sections().find(section => section.dataset.wizardStep === step)?.querySelector('h2');
         if (heading && moveFocus) {
             heading.tabIndex = -1;
             heading.focus({ preventScroll: true });
@@ -51,74 +51,39 @@
     previous?.addEventListener('click', () => setStep(order[order.indexOf(current) - 1]));
     next?.addEventListener('click', () => setStep(order[order.indexOf(current) + 1]));
 
+    function submitReview() {
+        modal?.modal('hide');
+        void window.sellerProfileSubmit?.submit(true);
+    }
+
     openSubmit?.addEventListener('click', () => {
         if (!form || !submitFlag) return;
         submitFlag.value = 'false';
-        if (modal) {
-            modal.modal('show');
-            return;
-        }
-        if (window.confirm('آیا می‌خواهی پرونده را برای بررسی پشتیبانی ارسال کنی؟')) {
-            submitFlag.value = 'true';
-            form.submit();
-        }
+        if (modal) modal.modal('show');
+        else if (window.confirm('آیا می‌خواهی پرونده را برای بررسی پشتیبانی ارسال کنی؟')) submitReview();
     });
 
     confirm?.addEventListener('click', () => {
         if (!form || !submitFlag || confirm.disabled) return;
-        confirm.disabled = true;
-        openSubmit.disabled = true;
-        previous.disabled = true;
-        next.disabled = true;
-        submitFlag.value = 'true';
-        form.submit();
-    });
-
-    modal?.on('hidden.bs.modal', () => {
-        if (!confirm?.disabled && submitFlag) submitFlag.value = 'false';
+        submitReview();
     });
 
     if (save && form && submitFlag) {
         const saveModal = window.jQuery?.('#sellerSaveChangesModal');
         const confirmSave = document.getElementById('sellerSaveChangesConfirm');
-        let confirmed = false;
 
         function submitSave() {
-            if (confirmed) return;
-            confirmed = true;
-            submitFlag.value = 'false';
-            try {
-                form.requestSubmit();
-            } finally {
-                confirmed = false;
-            }
+            saveModal?.modal('hide');
+            void window.sellerProfileSubmit?.submit(false);
         }
 
-        function openSave() {
+        save.addEventListener('click', () => {
             if (saveModal && typeof saveModal.modal === 'function')
                 saveModal.modal('show');
             else if (window.confirm('آیا می‌خواهی تغییرات اطلاعات و مدارک فروشگاه را ذخیره کنی؟'))
                 submitSave();
-        }
-
-        save.addEventListener('click', openSave);
-        form.addEventListener('submit', event => {
-            if (!confirmed) {
-                event.preventDefault();
-                openSave();
-            }
         });
-        form.addEventListener('invalid', () => {
-            if (current !== 'info') setStep('info', false);
-            saveModal?.modal('hide');
-        }, true);
-        confirmSave?.addEventListener('click', () => {
-            saveModal.modal('hide');
-            submitSave();
-        });
-        saveModal?.on('hidden.bs.modal', () => {
-            if (current !== 'info' || !form.querySelector(':invalid')) save.focus();
-        });
+        confirmSave?.addEventListener('click', submitSave);
     }
 
     setStep(current, false);

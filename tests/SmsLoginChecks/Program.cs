@@ -51,6 +51,8 @@ var sellerFilesRoot = Path.Combine(Path.GetTempPath(), "panjerehyab-seller-files
 var sellerMainPath = Path.Combine(sellerFilesRoot, "main") + Path.DirectorySeparatorChar;
 var sellerThumbPath = Path.Combine(sellerFilesRoot, "thumb") + Path.DirectorySeparatorChar;
 var previousSellerMain = Environment.GetEnvironmentVariable("WINDOW_SELLER_INFO_PATH");
+var previousSellerPrivate = Environment.GetEnvironmentVariable("WINDOW_SELLER_PRIVATE_DOCUMENT_PATH");
+Environment.SetEnvironmentVariable("WINDOW_SELLER_PRIVATE_DOCUMENT_PATH", Path.Combine(sellerFilesRoot, "private"));
 var previousSellerThumb = Environment.GetEnvironmentVariable("WINDOW_SELLER_INFO_THUMB_PATH");
 Directory.CreateDirectory(sellerMainPath);
 Directory.CreateDirectory(sellerThumbPath);
@@ -2968,6 +2970,7 @@ finally
     await fixture.Database.EnsureDeletedAsync();
     Environment.SetEnvironmentVariable("WINDOW_SELLER_INFO_PATH", previousSellerMain);
     Environment.SetEnvironmentVariable("WINDOW_SELLER_INFO_THUMB_PATH", previousSellerThumb);
+    Environment.SetEnvironmentVariable("WINDOW_SELLER_PRIVATE_DOCUMENT_PATH", previousSellerPrivate);
     try
     {
         if (Directory.Exists(sellerFilesRoot))

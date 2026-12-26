@@ -41,3 +41,17 @@ jobs:
 
       - name: Check seller dashboard and language in a browser
         run: dotnet run --no-build --project tests/SellerDashboardChecks -c Release
+
+      - name: Validate native seller image decoders and private storage paths
+        run: |
+          dotnet run --project tests/SellerDocumentImageChecks -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tests/SellerPrivateDocumentChecks -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify migration and seller workflow on disposable LocalDB
+        shell: pwsh
+        run: |
+          sqllocaldb start MSSQLLocalDB
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tests/SmsLoginChecks -c Release -- '(localdb)\MSSQLLocalDB' db-only
