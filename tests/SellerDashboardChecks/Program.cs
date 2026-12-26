@@ -66,7 +66,7 @@ builder.Services.AddScoped(provider =>
         nameof(ISellerService.FillListOfPersonalInfoViewModel) or nameof(ISellerService.FillOwnerPersonalInfoViewModel) =>
             Task.FromResult<ListOfPersonalInfoViewModel?>(fixture == "pending" ? null : new ListOfPersonalInfoViewModel
         {
-            CompanyName = "فروشگاه نمونه", NationalCode = 123456789, PeriodTimesOfWork = "۸ تا ۱۶",
+            CompanyName = "فروشگاه نمونه", NationalCode = "0123456789", PeriodTimesOfWork = "۸ تا ۱۶",
             CountryId = 1, StateId = 2, CityId = 3, Resume = "رزومهٔ نمونه", WorkAddress = "آدرس نمونه",
             PhotoOfBusinessLicense = "license.jpg", PhotoOfNationalCode = "national.jpg", CompanyLogo = "logo.jpg",
             MarketPersonalsInfoState = fixture switch

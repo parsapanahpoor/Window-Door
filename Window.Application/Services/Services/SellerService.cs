@@ -232,7 +232,8 @@ namespace Window.Application.Services.Services
                 .Where(market => market.Id == marketId && market.UserId == userId && !market.IsDelete)
                 .Select(market => new StoreProfileProgress(
                     _context.MarketPersonalInfo.Any(info => info.MarketId == market.Id && info.UserId == userId && !info.IsDelete
-                        && info.NationalCode > 0
+                        && info.NationalCode != "" && info.NationalCode != "0"
+                        && !info.NationalCode.StartsWith("-")
                         && info.CompanyName != null && info.CompanyName.Trim() != ""
                         && info.Resume != null && info.Resume.Trim() != ""
                         && info.PeriodTimesOfWork != null && info.PeriodTimesOfWork.Trim() != ""
@@ -470,6 +471,9 @@ namespace Window.Application.Services.Services
         public async Task<AddSellerPersonalInfoResul> AddSellerPersonalInfo(AddSellerPersonalInfoViewModel info, ulong userId)
         {
             #region Data Validations
+
+            if (!Window.Domain.Validation.NationalCodeText.IsValid(info.NationalCode))
+                return AddSellerPersonalInfoResul.Faild;
 
             if (info.CompanyLogo == null || !info.CompanyLogo.IsImage())
             {
@@ -1150,6 +1154,9 @@ namespace Window.Application.Services.Services
         public async Task<UpdateSellerPersonalInfoResul> UpdateSellerPersonalInfoFromSellerPanel(ListOfPersonalInfoViewModel info, ulong userId, bool submitForReview = false)
         {
             #region Data Validations
+
+            if (!Window.Domain.Validation.NationalCodeText.IsValid(info.NationalCode))
+                return UpdateSellerPersonalInfoResul.Faild;
 
             if (!await _context.Users.AnyAsync(p => p.Id == userId && !p.IsDelete))
             {

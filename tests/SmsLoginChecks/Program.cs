@@ -27,6 +27,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Window.Application.Services.Services;
 
+var code = new AddSellerPersonalInfoViewModel { NationalCode = "۰۱۲٣۴۵٦۷۸۹" };
+Check(code.NationalCode == "0123456789" && Window.Domain.Validation.NationalCodeText.IsValid(code.NationalCode),
+    "NationalCode normalizes Persian/Arabic digits and preserves a leading zero");
+Check(Window.Domain.Validation.NationalCodeText.IsValid("9876543210"),
+    "NationalCode accepts ten-digit codes beyond Int32.MaxValue");
+foreach (var invalid in new[] { "", "123456789", "12345678901", "12345x7890", "+123456789", "12345 7890", "0000000000" })
+    Check(!Window.Domain.Validation.NationalCodeText.IsValid(invalid), "NationalCode rejects invalid input syntax");
+
 var modeArg = args.Skip(1).FirstOrDefault();
 if (modeArg is not null
     && !string.Equals(modeArg, "db-only", StringComparison.OrdinalIgnoreCase)
@@ -194,7 +202,7 @@ try
             {
                 UserId = summaryOwner.Id,
                 MarketId = summaryMarket.Id,
-                NationalCode = 1234567890,
+                NationalCode = "1234567890",
                 CompanyName = "نمونهٔ پروندهٔ ذخیره‌شده",
                 Resume = "رزومهٔ ذخیره‌شده",
                 PeriodTimesOfWork = "۸ تا ۱۶",
@@ -212,7 +220,7 @@ try
 
             var ownerProfile = await summaryService.FillOwnerPersonalInfoViewModel(summaryOwner.Id);
             Check(ownerProfile is { CompanyName: "نمونهٔ پروندهٔ ذخیره‌شده" }
-                && ownerProfile.NationalCode == 1234567890
+                && ownerProfile.NationalCode == "1234567890"
                 && ownerProfile.PhotoOfNationalCode == "national.jpg"
                 && ownerProfile.MarketLinks.Count == 0
                 && ownerProfile.MarketWorkSamples.Count == 0,
@@ -258,7 +266,7 @@ try
 
             var editModel = new ListOfPersonalInfoViewModel
             {
-                NationalCode = 1234567890,
+                NationalCode = "1234567890",
                 CompanyName = "نمونهٔ پروندهٔ ویرایش‌شده",
                 PeriodTimesOfWork = "۸ تا ۱۶",
                 Resume = "رزومهٔ ذخیره‌شده",
@@ -1371,7 +1379,7 @@ try
             await reviewDb.SaveChangesAsync();
             reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
             {
-                UserId = pathOwner.Id, MarketId = pathMarket.Id, NationalCode = 1111111111,
+                UserId = pathOwner.Id, MarketId = pathMarket.Id, NationalCode = "1111111111",
                 CompanyName = "شرکت اول", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
@@ -1386,7 +1394,7 @@ try
             var adminMessagesBefore = sender.Count("09100000011");
             var firstEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
             {
-                NationalCode = 1111111112, CompanyName = "شرکت اول", Resume = "رزومه",
+                NationalCode = "1111111112", CompanyName = "شرکت اول", Resume = "رزومه",
                 PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = 1, StateId = 2, CityId = 3,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
             };
@@ -1403,7 +1411,7 @@ try
                     .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{pathMarket.Id}:")).ToListAsync();
                 firstCycle = savedMarket.ReviewCycleId;
                 firstPathRows = pathRows.Count;
-                Check(savedInfo.NationalCode == 1111111112, "The real edit persists the profile field");
+                Check(savedInfo.NationalCode == "1111111112", "The real edit persists the profile field");
                 Check(savedInfo.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
                     && savedMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
                     "The real edit moves both states to review");
@@ -1422,7 +1430,7 @@ try
                 var secondService = new SellerService(secondDb, null!, null!, sender, secondQueue);
                 var secondEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
                 {
-                    NationalCode = 1111111112, CompanyName = "شرکت دوم", Resume = "رزومه",
+                    NationalCode = "1111111112", CompanyName = "شرکت دوم", Resume = "رزومه",
                     PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = countryId, StateId = stateId, CityId = cityId,
                     SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
                 };
@@ -1443,7 +1451,7 @@ try
             // Scenario 1: no-change submission from the real service path.
             var noChangeModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
             {
-                NationalCode = 1111111112, CompanyName = "شرکت دوم", Resume = "رزومه",
+                NationalCode = "1111111112", CompanyName = "شرکت دوم", Resume = "رزومه",
                 PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
@@ -1465,7 +1473,7 @@ try
                     .SingleAsync(item => item.Id == pathMarket.Id);
                 var noChangeRows = await noChangeCheckDb.SmsNotificationOutbox
                     .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{pathMarket.Id}:")).ToListAsync();
-                Check(noChangeInfo.NationalCode == 1111111112 && noChangeInfo.CompanyName == "شرکت دوم",
+                Check(noChangeInfo.NationalCode == "1111111112" && noChangeInfo.CompanyName == "شرکت دوم",
                     "The unchanged submission keeps the saved profile values");
                 Check(noChangeInfo.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
                     && noChangeMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
@@ -1488,7 +1496,7 @@ try
             await reviewDb.SaveChangesAsync();
             reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
             {
-                UserId = reviewFailureOwner.Id, MarketId = reviewFailureMarket.Id, NationalCode = 1333333333,
+                UserId = reviewFailureOwner.Id, MarketId = reviewFailureMarket.Id, NationalCode = "1333333333",
                 CompanyName = "شرکت خطا", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
@@ -1504,7 +1512,7 @@ try
                 .Options;
             var reviewFailureModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
             {
-                NationalCode = 1333333334, CompanyName = "شرکت خطا", Resume = "رزومه",
+                NationalCode = "1333333334", CompanyName = "شرکت خطا", Resume = "رزومه",
                 PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
@@ -1532,7 +1540,7 @@ try
                     .SingleAsync(item => item.Id == reviewFailureMarket.Id);
                 var failedRows = await reviewFailureCheckDb.SmsNotificationOutbox
                     .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{reviewFailureMarket.Id}:")).ToListAsync();
-                Check(failedInfo.NationalCode == 1333333333, "The profile change rolls back after the outbox failure");
+                Check(failedInfo.NationalCode == "1333333333", "The profile change rolls back after the outbox failure");
                 Check(failedInfo.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
                     && failedMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount,
                     "Both review states roll back after the outbox failure");
@@ -1582,7 +1590,7 @@ try
                 var postAcceptService = new SellerService(postAcceptDb, null!, null!, sender, postAcceptQueue);
                 var edit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
                 {
-                    NationalCode = 1111111113, CompanyName = "شرکت دوم", Resume = "رزومه",
+                    NationalCode = "1111111113", CompanyName = "شرکت دوم", Resume = "رزومه",
                     PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                     CountryId = countryId, StateId = stateId, CityId = cityId,
                     SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
@@ -1602,7 +1610,7 @@ try
                     .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{pathMarket.Id}:")).ToListAsync();
                 secondCycle = postAcceptMarket.ReviewCycleId;
                 var newRows = allRows.Where(row => row.EventKey != $"SellerReviewRequested:{pathMarket.Id}:{firstCycle:N}").ToList();
-                Check(info.NationalCode == 1111111113 && info.MarketPersonalsInfoState
+                Check(info.NationalCode == "1111111113" && info.MarketPersonalsInfoState
                         == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
                     && postAcceptMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
                     "The post-approval edit is stored back in review");
@@ -1630,7 +1638,7 @@ try
                 var postRejectService = new SellerService(postRejectDb, null!, null!, sender, postRejectQueue);
                 var edit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
                 {
-                    NationalCode = 1111111114, CompanyName = "شرکت دوم", Resume = "رزومه",
+                    NationalCode = "1111111114", CompanyName = "شرکت دوم", Resume = "رزومه",
                     PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                     CountryId = countryId, StateId = stateId, CityId = cityId,
                     SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
@@ -1663,7 +1671,7 @@ try
             await reviewDb.SaveChangesAsync();
             reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
             {
-                UserId = submitOwner.Id, MarketId = submitMarket.Id, NationalCode = 1555555555,
+                UserId = submitOwner.Id, MarketId = submitMarket.Id, NationalCode = "1555555555",
                 CompanyName = "شرکت ارسال صریح", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
@@ -1674,7 +1682,7 @@ try
 
             var submitModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
             {
-                NationalCode = 1555555555, CompanyName = "شرکت ارسال صریح", Resume = "رزومه",
+                NationalCode = "1555555555", CompanyName = "شرکت ارسال صریح", Resume = "رزومه",
                 PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
@@ -1724,7 +1732,7 @@ try
             await reviewDb.SaveChangesAsync();
             reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
             {
-                UserId = drOwner.Id, MarketId = drMarket.Id, NationalCode = 1444444444,
+                UserId = drOwner.Id, MarketId = drMarket.Id, NationalCode = "1444444444",
                 CompanyName = "شرکت قالب غیرفعال", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
@@ -1746,7 +1754,7 @@ try
                 var drService = new SellerService(drDb, null!, null!, sender, drQueue);
                 var drEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
                 {
-                    NationalCode = 1444444445, CompanyName = "شرکت قالب غیرفعال", Resume = "رزومه",
+                    NationalCode = "1444444445", CompanyName = "شرکت قالب غیرفعال", Resume = "رزومه",
                     PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = countryId, StateId = stateId, CityId = cityId,
                     SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
                 };
@@ -1764,7 +1772,7 @@ try
                     .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{drMarket.Id}:")).ToListAsync();
                 drCycle = drMarketRow.ReviewCycleId;
                 drRowCount = drRows.Count;
-                Check(drInfo.NationalCode == 1444444445
+                Check(drInfo.NationalCode == "1444444445"
                     && drInfo.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
                     && drMarketRow.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
                     "The disabled-template edit saves the profile and both review states");
@@ -1802,7 +1810,7 @@ try
                 var drService = new SellerService(drEnabledCycleDb, null!, null!, sender, drQueue);
                 var drEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
                 {
-                    NationalCode = 1444444446, CompanyName = "شرکت قالب غیرفعال", Resume = "رزومه",
+                    NationalCode = "1444444446", CompanyName = "شرکت قالب غیرفعال", Resume = "رزومه",
                     PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = countryId, StateId = stateId, CityId = cityId,
                     SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
                 };
@@ -1848,7 +1856,7 @@ try
                 var drService = new SellerService(drRepeatDb, null!, null!, sender, drQueue);
                 var drEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
                 {
-                    NationalCode = 1444444446, CompanyName = "شرکت قالب غیرفعال ۲", Resume = "رزومه",
+                    NationalCode = "1444444446", CompanyName = "شرکت قالب غیرفعال ۲", Resume = "رزومه",
                     PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = countryId, StateId = stateId, CityId = cityId,
                     SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
                 };
@@ -1881,7 +1889,7 @@ try
             await reviewDb.SaveChangesAsync();
             reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
             {
-                UserId = etOwner.Id, MarketId = etMarket.Id, NationalCode = 1555555555,
+                UserId = etOwner.Id, MarketId = etMarket.Id, NationalCode = "1555555555",
                 CompanyName = "شرکت قالب خالی", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
@@ -1901,7 +1909,7 @@ try
                 var etService = new SellerService(etDb, null!, null!, sender, etQueue);
                 var etEdit = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
                 {
-                    NationalCode = 1555555556, CompanyName = "شرکت قالب خالی", Resume = "رزومه",
+                    NationalCode = "1555555556", CompanyName = "شرکت قالب خالی", Resume = "رزومه",
                     PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = countryId, StateId = stateId, CityId = cityId,
                     SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
                 };
@@ -1947,7 +1955,7 @@ try
 
             var initialModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
             {
-                NationalCode = 1999999999, CompanyName = "شرکت اولین ارسال", Resume = "رزومه",
+                NationalCode = "۰۹۸۷۶۵۴۳۲۱", CompanyName = "شرکت اولین ارسال", Resume = "رزومه",
                 PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
@@ -2289,7 +2297,7 @@ try
 
             reviewDb.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
             {
-                UserId = blockedOwner.Id, MarketId = blockedMarket.Id, NationalCode = 1888888888,
+                UserId = blockedOwner.Id, MarketId = blockedMarket.Id, NationalCode = "1888888888",
                 CompanyName = "شرکت فعال", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
@@ -2299,7 +2307,7 @@ try
             await reviewDb.SaveChangesAsync();
             var blockedModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
             {
-                NationalCode = 1888888888, CompanyName = "شرکت فعال", Resume = "رزومه",
+                NationalCode = "1888888888", CompanyName = "شرکت فعال", Resume = "رزومه",
                 PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
@@ -2355,7 +2363,7 @@ try
                 var noProfileService = new SellerService(noProfileDb, null!, null!, sender, null);
                 var noProfileModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
                 {
-                    NationalCode = 1777777777, CompanyName = "بدون پروفایل", Resume = "رزومه",
+                    NationalCode = "1777777777", CompanyName = "بدون پروفایل", Resume = "رزومه",
                     PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                     CountryId = countryId, StateId = stateId, CityId = cityId,
                     SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
@@ -2394,7 +2402,7 @@ try
             await reviewDb.SaveChangesAsync();
             var earlyProfile = new Window.Domain.Entities.Market.MarketPersonalInfo
             {
-                UserId = earlyOwner.Id, MarketId = earlyMarket.Id, NationalCode = 1666666666,
+                UserId = earlyOwner.Id, MarketId = earlyMarket.Id, NationalCode = "1666666666",
                 CompanyName = "شرکت رگرسیون", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
@@ -2408,7 +2416,7 @@ try
             var earlyService = new SellerService(reviewDb, null!, null!, sender, earlyQueue);
             var earlyModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
             {
-                NationalCode = 1666666666, CompanyName = "شرکت رگرسیون ویرایش‌شده", Resume = "رزومه",
+                NationalCode = "1666666666", CompanyName = "شرکت رگرسیون ویرایش‌شده", Resume = "رزومه",
                 PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                 CountryId = countryId, StateId = stateId, CityId = cityId,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC
@@ -2483,7 +2491,7 @@ try
                 await using var db = new WindowDbContext(options);
                 db.MarketPersonalInfo.Add(new Window.Domain.Entities.Market.MarketPersonalInfo
                 {
-                    UserId = userId, MarketId = marketId, NationalCode = 1777777777,
+                    UserId = userId, MarketId = marketId, NationalCode = "1777777777",
                     CompanyName = "شرکت تصویر", Resume = "رزومه", PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
                     CountryId = 1, StateId = 2, CityId = 3,
                     SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
@@ -2513,7 +2521,7 @@ try
                 var service = new SellerService(imageBaselineDb, null!, null!, sender, imageBaselineQueue);
                 var model = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
                 {
-                    NationalCode = 1777777777, CompanyName = "شرکت تصویر", Resume = "رزومه",
+                    NationalCode = "1777777777", CompanyName = "شرکت تصویر", Resume = "رزومه",
                     PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = 1, StateId = 2, CityId = 3,
                     SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
                     ImageCompanyLogo = ProfileImage("image-base-new.png")
@@ -2544,7 +2552,7 @@ try
                 .Options;
             var failingImageModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
             {
-                NationalCode = 1777777778, CompanyName = "شرکت تصویر", Resume = "رزومه",
+                NationalCode = "1777777778", CompanyName = "شرکت تصویر", Resume = "رزومه",
                 PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = 1, StateId = 2, CityId = 3,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
                 ImageCompanyLogo = ProfileImage("image-new.png")
@@ -2573,7 +2581,7 @@ try
                 var imageFailingMarket = await imageCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == imageMarket.Id);
                 var rows = await imageCheckDb.SmsNotificationOutbox
                     .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{imageMarket.Id}:")).ToListAsync();
-                Check(info.NationalCode == 1777777777 && info.CompanyLogo == "image-old.png",
+                Check(info.NationalCode == "1777777777" && info.CompanyLogo == "image-old.png",
                     "The failed image edit keeps the previous profile value and image name");
                 Check(info.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
                     && imageFailingMarket.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.ActiveMarketAccount
@@ -2594,7 +2602,7 @@ try
             imageInterceptor.Fail = false;
             var retryImageModel = new Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel
             {
-                NationalCode = 1777777778, CompanyName = "شرکت تصویر", Resume = "رزومه",
+                NationalCode = "1777777778", CompanyName = "شرکت تصویر", Resume = "رزومه",
                 PeriodTimesOfWork = "8-16", WorkAddress = "آدرس", CountryId = 1, StateId = 2, CityId = 3,
                 SellerType = Window.Domain.Enums.SellerType.SellerType.UPC,
                 ImageCompanyLogo = ProfileImage("image-new.png")
@@ -2614,7 +2622,7 @@ try
                 var imageRetryMarket = await imageRetryCheckDb.Market.AsNoTracking().SingleAsync(item => item.Id == imageMarket.Id);
                 var rows = await imageRetryCheckDb.SmsNotificationOutbox
                     .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{imageMarket.Id}:")).ToListAsync();
-                Check(info.CompanyLogo is not null && info.CompanyLogo != "image-old.png" && info.NationalCode == 1777777778,
+                Check(info.CompanyLogo is not null && info.CompanyLogo != "image-old.png" && info.NationalCode == "1777777778",
                     "The retry stores the new image name and profile value");
                 Check(File.Exists(Path.Combine(sellerMainPath, info.CompanyLogo!))
                     && File.Exists(Path.Combine(sellerThumbPath, info.CompanyLogo!))
@@ -2660,7 +2668,7 @@ try
                 DECLARE @m1 DECIMAL(20,0) = (SELECT [Id] FROM [Market] WHERE [UserId] = @u1);
                 DECLARE @m2 DECIMAL(20,0) = (SELECT [Id] FROM [Market] WHERE [UserId] = @u2);
                 INSERT INTO [MarketPersonalInfo] ([UserId],[MarketId],[NationalCode],[CompanyName],[Resume],[PeriodTimesOfWork],[WorkAddress],[SellerType],[MarketPersonalsInfoState],[IsDelete],[CreateDate],[PhotoOfBusinessLicense],[PhotoOfNationalCode],[CompanyLogo])
-                VALUES (@u1, @m1, 1234567890, N'شرکت تاریخی فعال', N'رزومه', N'8-16', N'آدرس', 0, 4, 0, SYSUTCDATETIME(), N'', N'', N''),
+                VALUES (@u1, @m1, -2147483648, N'شرکت تاریخی فعال', N'رزومه', N'8-16', N'آدرس', 0, 4, 0, SYSUTCDATETIME(), N'', N'', N''),
                        (@u2, @m2, 1234567891, N'شرکت تاریخی در انتظار', N'رزومه', N'8-16', N'آدرس', 0, 2, 0, SYSUTCDATETIME(), N'', N'', N'');
                 """);
 
@@ -2671,6 +2679,9 @@ try
                 .Where(item => !item.IsDelete && (item.MarketName == "فروشگاه فعال تاریخی" || item.MarketName == "فروشگاه در انتظار تاریخی"))
                 .ToListAsync();
             Check(markets.Count == 2, "The historical stores survive the notification migrations");
+            var historicalCodes = await upgradeCheck.MarketPersonalInfo.AsNoTracking().Select(row => row.NationalCode).ToListAsync();
+            Check(historicalCodes.Contains("-2147483648") && historicalCodes.Contains("1234567891"),
+                "Migration preserves the exact decimal representation even for an invalid legacy Int32 value");
             Check(markets.All(item => item.SellerRegistrationNotifiedAtUtc is not null),
                 "The registration baseline marker is applied to historical stores");
             Check(markets.All(item => item.ReviewCycleId is not null),
@@ -2683,7 +2694,8 @@ try
                 "20261125132913_AddSmsNotificationOutbox",
                 "20261129123509_AddSellerRegistrationNotificationState",
                 "20261129235233_BaselineSellerRegistrationNotifications",
-                "20261130003506_AddSellerReviewCycle"
+                "20261130003506_AddSellerReviewCycle",
+                "20261227090000_StoreSellerNationalCodeAsText"
             })
                 Check(applied.Contains(expected), $"The migration {expected} is recorded");
 
@@ -2736,7 +2748,7 @@ try
             var upgQueue = new SmsNotificationQueue(upgradeCheck, sender, upgReviewConfig, clock,
                 NullLogger<SmsNotificationQueue>.Instance, null!);
 
-            Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel UpgModel(int nationalCode, string company) => new()
+            Window.Domain.ViewModels.Seller.PersonalInfo.ListOfPersonalInfoViewModel UpgModel(string nationalCode, string company) => new()
             {
                 NationalCode = nationalCode, CompanyName = company, Resume = "رزومه",
                 PeriodTimesOfWork = "8-16", WorkAddress = "آدرس",
@@ -2749,7 +2761,7 @@ try
                 var service = new SellerService(upgNoChangeDb, null!, null!, sender,
                     new SmsNotificationQueue(upgNoChangeDb, sender, upgReviewConfig, clock,
                         NullLogger<SmsNotificationQueue>.Instance, null!));
-                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(UpgModel(1234567891, "شرکت تاریخی در انتظار"), historicalWaiting.UserId)
+                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(UpgModel("1234567891", "شرکت تاریخی در انتظار"), historicalWaiting.UserId)
                     == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
                     "A no-change save on the historical waiting store succeeds");
             }
@@ -2768,7 +2780,7 @@ try
                 var service = new SellerService(upgEditDb, null!, null!, sender,
                     new SmsNotificationQueue(upgEditDb, sender, upgReviewConfig, clock,
                         NullLogger<SmsNotificationQueue>.Instance, null!));
-                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(UpgModel(1234567892, "شرکت تاریخی در انتظار"), historicalWaiting.UserId)
+                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(UpgModel("1234567892", "شرکت تاریخی در انتظار"), historicalWaiting.UserId)
                     == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
                     "A real edit in the historical baseline cycle succeeds");
             }
@@ -2797,7 +2809,7 @@ try
                 var service = new SellerService(upgNewCycleDb, null!, null!, sender,
                     new SmsNotificationQueue(upgNewCycleDb, sender, upgReviewConfig, clock,
                         NullLogger<SmsNotificationQueue>.Instance, null!));
-                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(UpgModel(1234567893, "شرکت تاریخی در انتظار"), historicalWaiting.UserId)
+                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(UpgModel("1234567893", "شرکت تاریخی در انتظار"), historicalWaiting.UserId)
                     == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
                     "A real edit after admin approval starts a new cycle");
             }
