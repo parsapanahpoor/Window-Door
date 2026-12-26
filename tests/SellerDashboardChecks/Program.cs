@@ -736,6 +736,9 @@ try
     using (var stream = File.Create(privateFile))
         pngImage.Save(stream, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder());
     var privateUrl = new Uri(baseUrl, "/Seller/SellerDocument/Read/national-card").AbsoluteUri;
+    await using var anonymousRequest = await playwright.APIRequest.NewContextAsync();
+    Require((await anonymousRequest.GetAsync(privateUrl, new() { MaxRedirects = 0 })).Status is 401 or 403 or 302,
+        "anonymous requests cannot retrieve owner identity documents");
     var ownerHeaders = new Dictionary<string, string> { ["X-Seller-Fixture"] = "private-docs" };
     var documentResponse = await page.APIRequest.GetAsync(privateUrl, new() { Headers = ownerHeaders });
     Require(documentResponse.Status == 200 && documentResponse.Headers["cache-control"].Contains("no-store"),

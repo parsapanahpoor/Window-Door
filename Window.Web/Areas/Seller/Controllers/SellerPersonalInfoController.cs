@@ -132,7 +132,7 @@ public class SellerPersonalInfoController : SellerBaseController
         return View();
     }
 
-    [HttpPost, ValidateAntiForgeryToken]
+    [HttpPost, ValidateAntiForgeryToken, RequestSizeLimit(28 * 1024 * 1024)]
     public async Task<IActionResult> AddPersonalInfo(AddSellerPersonalInfoViewModel info)
     {
         if (!await _sellerService.IsSellerMaster(User.GetUserId())) return Forbid();
@@ -505,7 +505,7 @@ public class SellerPersonalInfoController : SellerBaseController
 
     #region Update Seller Personal Info 
 
-    [HttpPost , ValidateAntiForgeryToken]
+    [HttpPost, ValidateAntiForgeryToken, RequestSizeLimit(28 * 1024 * 1024)]
     public async Task<IActionResult> UpdateSellerPersonlInfo(ListOfPersonalInfoViewModel model, bool submitForReview = false)
     {
         var userId = User.GetUserId();
