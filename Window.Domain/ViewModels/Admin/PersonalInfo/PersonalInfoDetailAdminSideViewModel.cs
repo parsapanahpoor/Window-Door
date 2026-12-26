@@ -19,7 +19,7 @@ namespace Window.Domain.ViewModels.Admin.PersonalInfo
 
         [Display(Name = "کد ملی ")]
         [Required(ErrorMessage = "این فیلد الزامی است .")]
-        public int NationalCode { get; set; }
+        public string NationalCode { get; set; } = string.Empty;
 
         [Display(Name = "عکس جواز کسب")]
         [Required(ErrorMessage = "این فیلد الزامی است .")]

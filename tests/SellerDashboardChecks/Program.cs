@@ -66,9 +66,9 @@ builder.Services.AddScoped(provider =>
         nameof(ISellerService.FillListOfPersonalInfoViewModel) or nameof(ISellerService.FillOwnerPersonalInfoViewModel) =>
             Task.FromResult<ListOfPersonalInfoViewModel?>(fixture == "pending" ? null : new ListOfPersonalInfoViewModel
         {
-            CompanyName = "فروشگاه نمونه", NationalCode = 123456789, PeriodTimesOfWork = "۸ تا ۱۶",
+            CompanyName = "فروشگاه نمونه", NationalCode = "0123456789", PeriodTimesOfWork = "۸ تا ۱۶",
             CountryId = 1, StateId = 2, CityId = 3, Resume = "رزومهٔ نمونه", WorkAddress = "آدرس نمونه",
-            PhotoOfBusinessLicense = "license.jpg", PhotoOfNationalCode = "national.jpg", CompanyLogo = "logo.jpg",
+            PhotoOfBusinessLicense = "license.jpg", PhotoOfNationalCode = fixture == "private-docs" ? "private-00000000000000000000000000000001.jpg" : "national.jpg", CompanyLogo = "logo.jpg",
             MarketPersonalsInfoState = fixture switch
             {
                 "review" => MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
@@ -101,6 +101,7 @@ builder.Services.AddScoped(provider =>
             ChargePrice = fixture == "accepted-free" ? 0 : 120000,
             MarketPersonalsInfoState = MarketPersonalsInfoState.AcceptedPersonalInformation
         }),
+        nameof(ISellerService.AddSellerPersonalInfo) => Task.FromResult(AddSellerPersonalInfoResul.Success),
         nameof(ISellerService.UpdateSellerPersonalInfoFromSellerPanel) => Task.FromResult(fixture == "invalid-profile-image" ? UpdateSellerPersonalInfoResul.ImagesNotFound : UpdateSellerPersonalInfoResul.Success),
 
         nameof(ISellerService.GetSellersInfosState) => Task.FromResult(fixture switch
@@ -685,6 +686,75 @@ Require(await page.Locator("#CityId").InputValueAsync() == "3", "invalid initial
 await Assertions.Expect(page.Locator("[data-valmsg-for='PhotoOfNationalCode']")).ToContainTextAsync("الزامی");
 await Assertions.Expect(page.Locator("[data-valmsg-for='PhotoOfBusinessLicense']")).ToContainTextAsync("الزامی");
 await Assertions.Expect(page.Locator("[data-valmsg-for='CompanyLogo']")).ToContainTextAsync("الزامی");
+// Browser regression: client validation and actual server decoder rejection both retain other File inputs.
+await page.GotoAsync(new Uri(baseUrl, "/Seller/SellerPersonalInfo/AddPersonalInfo").AbsoluteUri);
+using var pngImage = new SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32>(32, 32);
+using var pngStream = new MemoryStream();
+pngImage.Save(pngStream, new SixLabors.ImageSharp.Formats.Png.PngEncoder());
+var profilePng = pngStream.ToArray();
+var goodPhoto = new FilePayload { Name = "synthetic.png", MimeType = "image/png", Buffer = profilePng };
+var badPhoto = new FilePayload { Name = "malformed.png", MimeType = "image/png", Buffer = new byte[] { 137, 80, 78, 71 } };
+await page.Locator("#NationalCode").FillAsync("۰۱۲۳۴۵۶۷۸۹");
+await page.Locator("#CompanyName").FillAsync("فروشگاه آزمایشی");
+await page.Locator("#PeriodTimesOfWork").FillAsync("8-16");
+await page.Locator("#Resume").FillAsync("رزومهٔ آزمایشی");
+await page.Locator("#WorkAddress").FillAsync("آدرس آزمایشی");
+await page.EvaluateAsync("""
+    () => {
+        document.querySelector('#CountryId').value = '1';
+        document.querySelector('#StateId').innerHTML = '<option value="2" selected>استان آزمایشی</option>';
+        document.querySelector('#CityId').innerHTML = '<option value="3" selected>شهر آزمایشی</option>';
+    }
+    """);
+await page.Locator("#UserAvatar1").SetInputFilesAsync(goodPhoto);
+await page.Locator("#UserAvatar2").SetInputFilesAsync(badPhoto);
+await page.Locator("#UserAvatar3").SetInputFilesAsync(goodPhoto);
+await page.Locator("#CompanyName").FillAsync("");
+await page.EvaluateAsync("window.sellerProfileSubmit.submit()");
+await Assertions.Expect(page.Locator("[data-valmsg-for=CompanyName]")).Not.ToBeEmptyAsync();
+Require(await page.Locator("#UserAvatar1").EvaluateAsync<int>("input => input.files.length") == 1, "initial form retains documents after client validation");
+await page.Locator("#CompanyName").FillAsync("فروشگاه آزمایشی");
+var profileErrorResponse = page.WaitForResponseAsync(r => r.Url.Contains("AddPersonalInfo") && r.Status == 422);
+await page.EvaluateAsync("void window.sellerProfileSubmit.submit()");
+await profileErrorResponse;
+await Assertions.Expect(page.Locator("[data-valmsg-for=PhotoOfNationalCode]")).ToContainTextAsync("تصویر معتبر نیست");
+Require(await page.Locator("#UserAvatar1").EvaluateAsync<int>("input => input.files.length") == 1 &&
+    await page.Locator("#UserAvatar3").EvaluateAsync<int>("input => input.files.length") == 1, "initial form retains valid documents after server validation");
+await Assertions.Expect(page.Locator("#NationalCode")).ToHaveValueAsync("0123456789");
+await page.Locator("#UserAvatar2").SetInputFilesAsync(goodPhoto);
+await page.EvaluateAsync("void window.sellerProfileSubmit.submit()");
+await page.WaitForURLAsync(new Uri(baseUrl, "/Seller/SellerPersonalInfo/ListOfPersonalInfo").AbsoluteUri);
+
+// Protected retrieval: synthetic image, owner-only access, no public static copy.
+var privateTestFolder = Path.Combine(Path.GetTempPath(), "seller-private-http-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(privateTestFolder);
+var previousPrivateFolder = Environment.GetEnvironmentVariable("WINDOW_SELLER_PRIVATE_DOCUMENT_PATH");
+Environment.SetEnvironmentVariable("WINDOW_SELLER_PRIVATE_DOCUMENT_PATH", privateTestFolder);
+try
+{
+    var privateFile = Path.Combine(privateTestFolder, "private-00000000000000000000000000000001.jpg");
+    using (var stream = File.Create(privateFile))
+        pngImage.Save(stream, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder());
+    var privateUrl = new Uri(baseUrl, "/Seller/SellerDocument/Read/national-card").AbsoluteUri;
+    await using var anonymousRequest = await playwright.APIRequest.NewContextAsync();
+    Require((await anonymousRequest.GetAsync(privateUrl, new() { MaxRedirects = 0 })).Status is 401 or 403 or 302,
+        "anonymous requests cannot retrieve owner identity documents");
+    var ownerHeaders = new Dictionary<string, string> { ["X-Seller-Fixture"] = "private-docs" };
+    var documentResponse = await page.APIRequest.GetAsync(privateUrl, new() { Headers = ownerHeaders });
+    Require(documentResponse.Status == 200 && documentResponse.Headers["cache-control"].Contains("no-store"),
+        "owner can retrieve their private image with no-store");
+    Require((await page.APIRequest.GetAsync(privateUrl, new() { Headers = new Dictionary<string, string> { ["X-Seller-Fixture"] = "employee" } })).Status == 403,
+        "employee cannot retrieve owner identity documents");
+    Require((await page.APIRequest.GetAsync(privateUrl, new() { Headers = new Dictionary<string, string> { ["X-Seller-Fixture"] = "pending" } })).Status == 404,
+        "seller without profile cannot retrieve another seller document");
+    Require((await page.APIRequest.GetAsync(new Uri(baseUrl, "/content/images/SellerInfo/main/private-00000000000000000000000000000001.jpg").AbsoluteUri,
+        new() { Headers = ownerHeaders })).Status == 404, "private identity image has no public static path");
+}
+finally
+{
+    Environment.SetEnvironmentVariable("WINDOW_SELLER_PRIVATE_DOCUMENT_PATH", previousPrivateFolder);
+    Directory.Delete(privateTestFolder, recursive: true);
+}
 await page.SetViewportSizeAsync(320, 720);
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "review" });
@@ -768,7 +838,7 @@ var ownerProfilePath = new Uri(baseUrl, "/Seller/SellerPersonalInfo/ListOfPerson
 await Assertions.Expect(page).ToHaveURLAsync(ownerProfilePath);
 await Assertions.Expect(page.Locator("#CompanyName")).ToHaveValueAsync("فروشگاه نمونه");
 await Assertions.Expect(page.Locator(".seller-document img[ImageFile='1']")).ToHaveAttributeAsync("src",
-    new System.Text.RegularExpressions.Regex("national\\.jpg"));
+    new System.Text.RegularExpressions.Regex("national-card"));
 await Assertions.Expect(page.Locator(".seller-link-row")).ToHaveCountAsync(0);
 await Assertions.Expect(page.Locator(".seller-work-sample-row")).ToHaveCountAsync(0);
 await page.SetViewportSizeAsync(1440, 900);
@@ -840,7 +910,7 @@ await page.WaitForURLAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);
 await Assertions.Expect(page.Locator(".seller-operation-notices")).ToContainTextAsync("پرونده برای بررسی پشتیبانی ارسال شد");
 await page.GotoAsync(ownerProfilePath);
 await Assertions.Expect(page.Locator(".seller-document img[ImageFile='1']")).ToHaveAttributeAsync("src",
-    new System.Text.RegularExpressions.Regex("national\\.jpg"));
+    new System.Text.RegularExpressions.Regex("national-card"));
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "pending" });
 await page.GotoAsync(managePath);
@@ -1142,8 +1212,14 @@ await page.Locator("#ImageCompanyLogo").SetInputFilesAsync(new FilePayload
     MimeType = "image/png",
     Buffer = System.Text.Encoding.UTF8.GetBytes("not an image")
 });
-await page.EvaluateAsync("document.getElementById('SubmitForReview').value='true'; document.querySelector('form.seller-profile-card').submit()");
-await Assertions.Expect(page.Locator("[role=alert].validation-summary-errors")).ToContainTextAsync("JPG یا PNG");
+await page.Locator("#ImageOfNationalCode").SetInputFilesAsync(goodPhoto);
+await page.Locator("[data-wizard-save]").ClickAsync();
+await page.Locator("#sellerSaveChangesConfirm").ClickAsync();
+await Assertions.Expect(page.Locator("[role=alert].validation-summary-errors")).ToContainTextAsync("تصویر معتبر نیست");
+
+Require(await page.Locator("#ImageOfNationalCode").EvaluateAsync<int>("input => input.files.length") == 1, "wizard retains selected valid photo after server error");
+Require(await page.Locator("#ImageCompanyLogo").EvaluateAsync<int>("input => input.files.length") == 1, "wizard retains invalid photo for replacement");
+await Assertions.Expect(page).ToHaveURLAsync(profilePath);
 
 await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["X-Seller-Fixture"] = "needs-completion" });
 await page.GotoAsync(new Uri(baseUrl, "/Seller").AbsoluteUri);

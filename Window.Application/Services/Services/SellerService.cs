@@ -232,7 +232,8 @@ namespace Window.Application.Services.Services
                 .Where(market => market.Id == marketId && market.UserId == userId && !market.IsDelete)
                 .Select(market => new StoreProfileProgress(
                     _context.MarketPersonalInfo.Any(info => info.MarketId == market.Id && info.UserId == userId && !info.IsDelete
-                        && info.NationalCode > 0
+                        && info.NationalCode != "" && info.NationalCode != "0"
+                        && !info.NationalCode.StartsWith("-")
                         && info.CompanyName != null && info.CompanyName.Trim() != ""
                         && info.Resume != null && info.Resume.Trim() != ""
                         && info.PeriodTimesOfWork != null && info.PeriodTimesOfWork.Trim() != ""
@@ -471,20 +472,19 @@ namespace Window.Application.Services.Services
         {
             #region Data Validations
 
-            if (info.CompanyLogo == null || !info.CompanyLogo.IsImage())
-            {
-                return AddSellerPersonalInfoResul.ImagesNotFound;
-            }
+            if (!Window.Domain.Validation.NationalCodeText.IsValid(info.NationalCode))
+                return AddSellerPersonalInfoResul.Faild;
 
-            if (info.PhotoOfNationalCode == null || !info.PhotoOfNationalCode.IsImage())
-            {
+            if (info.CompanyLogo is null || info.PhotoOfNationalCode is null || info.PhotoOfBusinessLicense is null
+                || !SellerDocumentImage.TryNormalize(info.CompanyLogo, out var logo, out _)
+                || !SellerDocumentImage.TryNormalize(info.PhotoOfBusinessLicense, out var license, out _)
+                || !SellerDocumentImage.TryNormalize(info.PhotoOfNationalCode, out var national, out _))
                 return AddSellerPersonalInfoResul.ImagesNotFound;
-            }
 
-            if (info.PhotoOfBusinessLicense == null || !info.PhotoOfBusinessLicense.IsImage())
-            {
-                return AddSellerPersonalInfoResul.ImagesNotFound;
-            }
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            await _context.Database.ExecuteSqlRawAsync(
+                "SELECT 1 FROM [Market] WITH (UPDLOCK, ROWLOCK) WHERE [UserId] = {0} AND [IsDelete] = 0",
+                new object[] { userId });
 
             if (!await _context.Users.AnyAsync(p => p.Id == userId && !p.IsDelete))
             {
@@ -502,7 +502,8 @@ namespace Window.Application.Services.Services
 
             #region Get Market 
 
-            var market = await GetMarket(userId);
+            var market = await _context.Market.FirstOrDefaultAsync(m => m.UserId == userId && !m.IsDelete);
+            if (market is null) return AddSellerPersonalInfoResul.Faild;
 
             #endregion
 
@@ -528,32 +529,28 @@ namespace Window.Application.Services.Services
 
             #region Add Images
 
-
-            var companylogo = Guid.NewGuid() + Path.GetExtension(info.CompanyLogo.FileName);
-            info.CompanyLogo.AddImageToServer(companylogo, FilePaths.SellerInfoPathServer, 400, 300, FilePaths.SellerInfoPathThumbServer);
-            marketPersonalInfos.CompanyLogo = companylogo;
-
-            var PhotoOfBusinessLicense = Guid.NewGuid() + Path.GetExtension(info.PhotoOfBusinessLicense.FileName);
-            info.PhotoOfBusinessLicense.AddImageToServer(PhotoOfBusinessLicense, FilePaths.SellerInfoPathServer, 400, 300, FilePaths.SellerInfoPathThumbServer);
-            marketPersonalInfos.PhotoOfBusinessLicense = PhotoOfBusinessLicense;
-
-            var imageName = Guid.NewGuid() + Path.GetExtension(info.PhotoOfNationalCode.FileName);
-            info.PhotoOfNationalCode.AddImageToServer(imageName, FilePaths.SellerInfoPathServer, 400, 300, FilePaths.SellerInfoPathThumbServer);
-            marketPersonalInfos.PhotoOfNationalCode = imageName;
+            var newImages = new List<string>();
+            try
+            {
+                marketPersonalInfos.CompanyLogo = SaveProfileImage(logo!, isPrivate: false, newImages);
+                marketPersonalInfos.PhotoOfBusinessLicense = SaveProfileImage(license!, isPrivate: true, newImages);
+                marketPersonalInfos.PhotoOfNationalCode = SaveProfileImage(national!, isPrivate: true, newImages);
+                await _context.MarketPersonalInfo.AddAsync(marketPersonalInfos);
+                // Legacy Add stores the initial dossier, but does not submit it for review.
+                market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller;
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch (Exception error)
+            {
+                try { await transaction.RollbackAsync(); } catch { }
+                foreach (var name in newImages) TryRemoveProfileImage(name);
+                if (error is IOException or UnauthorizedAccessException or DbUpdateException)
+                    return AddSellerPersonalInfoResul.Faild;
+                throw;
+            }
 
             #endregion
-
-            await _context.MarketPersonalInfo.AddAsync(marketPersonalInfos);
-            await _context.SaveChangesAsync();
-
-            #endregion
-
-            #region Update MArket 
-
-            market.MarketPersonalsInfoState = MarketPersonalsInfoState.WaitingForCompleteInfoFromSeller;
-
-            _context.Market.Update(market);
-            await _context.SaveChangesAsync();
 
             #endregion
 
@@ -1151,6 +1148,9 @@ namespace Window.Application.Services.Services
         {
             #region Data Validations
 
+            if (!Window.Domain.Validation.NationalCodeText.IsValid(info.NationalCode))
+                return UpdateSellerPersonalInfoResul.Faild;
+
             if (!await _context.Users.AnyAsync(p => p.Id == userId && !p.IsDelete))
             {
                 return UpdateSellerPersonalInfoResul.Faild;
@@ -1204,16 +1204,23 @@ namespace Window.Application.Services.Services
 
             #endregion
 
-            var replacements = new (IFormFile? File, string? Previous, Action<string> SetName)[]
+            var replacements = new (IFormFile? File, string? Previous, Action<string> SetName, bool IsPrivate)[]
             {
-                (info.ImageCompanyLogo, sellerPersonalInfo.CompanyLogo, name => sellerPersonalInfo.CompanyLogo = name),
-                (info.ImageOfBusinessLicense, sellerPersonalInfo.PhotoOfBusinessLicense, name => sellerPersonalInfo.PhotoOfBusinessLicense = name),
-                (info.ImageOfNationalCode, sellerPersonalInfo.PhotoOfNationalCode, name => sellerPersonalInfo.PhotoOfNationalCode = name)
+                (info.ImageCompanyLogo, sellerPersonalInfo.CompanyLogo, name => sellerPersonalInfo.CompanyLogo = name, false),
+                (info.ImageOfBusinessLicense, sellerPersonalInfo.PhotoOfBusinessLicense, name => sellerPersonalInfo.PhotoOfBusinessLicense = name, true),
+                (info.ImageOfNationalCode, sellerPersonalInfo.PhotoOfNationalCode, name => sellerPersonalInfo.PhotoOfNationalCode = name, true)
             };
             if (isNewProfile && replacements.Any(image => image.File is null))
                 return UpdateSellerPersonalInfoResul.ImagesNotFound;
-            if (replacements.Any(image => image.File != null && !image.File.IsImage()))
-                return UpdateSellerPersonalInfoResul.ImagesNotFound;
+            for (var i = 0; i < replacements.Length; i++)
+            {
+                var replacement = replacements[i];
+                if (replacement.File is null) continue;
+                if (!SellerDocumentImage.TryNormalize(replacement.File, out var normalized, out _))
+                    return UpdateSellerPersonalInfoResul.ImagesNotFound;
+                replacement.File = normalized;
+                replacements[i] = replacement;
+            }
 
             #region Detect a real change and the review cycle
 
@@ -1257,10 +1264,7 @@ namespace Window.Application.Services.Services
                 {
                     if (replacement.File == null) continue;
 
-                    var name = Guid.NewGuid() + Path.GetExtension(replacement.File.FileName).ToLowerInvariant();
-                    newImages.Add(name);
-                    replacement.File.AddImageToServer(name, FilePaths.SellerInfoPathServer, 400, 300, FilePaths.SellerInfoPathThumbServer);
-                    replacement.SetName(name);
+                    replacement.SetName(SaveProfileImage(replacement.File, replacement.IsPrivate, newImages));
                 }
                 await _context.SaveChangesAsync();
 
@@ -1295,15 +1299,30 @@ namespace Window.Application.Services.Services
             return UpdateSellerPersonalInfoResul.Success;
         }
 
+        private static string SaveProfileImage(IFormFile normalized, bool isPrivate, List<string> newImages)
+        {
+            var name = (isPrivate ? "private-" : string.Empty) + Guid.NewGuid().ToString("N") + ".jpg";
+            newImages.Add(name);
+            if (isPrivate)
+                SellerDocumentImage.Save(normalized, name, FilePaths.SellerPrivateDocumentPathServer);
+            else
+                SellerDocumentImage.Save(normalized, name, FilePaths.SellerInfoPathServer, FilePaths.SellerInfoPathThumbServer);
+            return name;
+        }
+
         private static void TryRemoveProfileImage(string? name)
         {
+            if (string.IsNullOrWhiteSpace(name) || Path.GetFileName(name) != name) return;
             try
             {
-                name?.DeleteImage(FilePaths.SellerInfoPathServer, FilePaths.SellerInfoPathThumbServer);
+                if (SellerPrivateDocument.IsPrivateName(name))
+                    File.Delete(Path.Combine(FilePaths.SellerPrivateDocumentPathServer, name));
+                else
+                    name.DeleteImage(FilePaths.SellerInfoPathServer, FilePaths.SellerInfoPathThumbServer);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                System.Diagnostics.Trace.TraceWarning("Seller profile image cleanup failed: {0}", error.Message);
+                System.Diagnostics.Trace.TraceWarning("Seller profile image cleanup failed: {0}", error.GetType().Name);
             }
         }
 

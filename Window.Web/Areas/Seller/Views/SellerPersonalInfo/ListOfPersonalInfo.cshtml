@@ -20,6 +20,7 @@
 @section Scripts {
     <script src="~/lib/Custom/SellerPersonalInfo.js" asp-append-version="true"></script>
     <script src="~/js/seller-profile.js" asp-append-version="true"></script>
+    <script src="~/js/seller-profile-submit.js" asp-append-version="true"></script>
     <script src="~/js/seller-profile-wizard.js" asp-append-version="true"></script>
     <partial name="_JqueryValidation" />
 }
@@ -54,7 +55,7 @@
     </nav>
 
     <form asp-action="UpdateSellerPersonlInfo" method="post" enctype="multipart/form-data"
-          class="seller-profile-card seller-wizard-section" id="seller-profile-form" data-wizard-step="info">
+          class="seller-profile-card seller-wizard-section" id="seller-profile-form" data-seller-profile-submit data-documents-required="@(isInitialProfile ? "true" : "false")" data-wizard-step="info">
         <input type="hidden" name="SubmitForReview" id="SubmitForReview" value="false" />
         <h2>اطلاعات و مدارک</h2>
         @if (isInitialProfile)
@@ -66,11 +67,12 @@
             <p>فیلدهای دارای نشان «الزامی» باید تکمیل شوند. فایل‌های موجود حفظ می‌شوند؛ انتخاب فایل جدید اختیاری است و فقط برای تغییر تصویر لازم است.</p>
         }
         <p>لینک‌ها و نمونه‌کارها بخش‌های اختیاری پروفایل هستند و در همین صفحه قابل مدیریت‌اند.</p>
-        <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+        <div asp-validation-summary="All" class="text-danger" role="alert" tabindex="-1"></div>
+        <p data-profile-submit-status role="status" aria-live="polite"></p>
         <div class="seller-profile-fields">
             <div>
                 <label asp-for="NationalCode"></label><span class="seller-field-requirement is-required">الزامی</span>
-                <input asp-for="NationalCode" class="form-control" type="text" inputmode="numeric" dir="ltr" />
+                <input asp-for="NationalCode" class="form-control" type="text" maxlength="10" inputmode="numeric" dir="ltr" />
                 <span asp-validation-for="NationalCode" class="text-danger"></span>
             </div>
             <div>
@@ -128,17 +130,17 @@
                     <i class="fa fa-id-card-o" aria-hidden="true"></i> عکس کارت ملی
                 </label><span class="seller-field-requirement @(isInitialProfile ? "is-required" : "is-optional")">@(isInitialProfile ? "الزامی" : "اختیاری در ویرایش")</span>
                 <div class="seller-document-preview">
-                    <img src="@(string.IsNullOrEmpty(Model.PhotoOfNationalCode) ? null : FilePaths.SellerInfoPath + Model.PhotoOfNationalCode)"
+                    <img src="@(string.IsNullOrEmpty(Model.PhotoOfNationalCode) ? null : Url.Action("Read", "SellerDocument", new { area = "Seller", kind = "national-card" }))"
                          alt="عکس کارت ملی" ImageFile="1" />
                     <span class="seller-document-empty"><i class="fa fa-id-card-o" aria-hidden="true"></i> پیش‌نمایش تصویر</span>
                 </div>
                 <div class="seller-document-picker">
                     <i class="fa fa-upload" aria-hidden="true"></i>
                     <span aria-hidden="true">انتخاب تصویر</span>
-                    <input asp-for="ImageOfNationalCode" type="file" accept=".jpg,.jpeg,.png" ImageInput="1"
+                    <input asp-for="ImageOfNationalCode" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif" ImageInput="1"
                            aria-describedby="ImageOfNationalCode-hint" />
                 </div>
-                <small id="ImageOfNationalCode-hint" class="seller-document-hint" aria-live="polite">JPG یا PNG</small>
+                <small id="ImageOfNationalCode-hint" class="seller-document-hint" aria-live="polite">JPG، PNG، WebP، HEIC/HEIF (حداکثر ۸ مگابایت)</small>
                 <span asp-validation-for="ImageOfNationalCode" class="text-danger"></span>
             </div>
             <div class="seller-document">
@@ -146,17 +148,17 @@
                     <i class="fa fa-file-text-o" aria-hidden="true"></i> عکس جواز کسب
                 </label><span class="seller-field-requirement @(isInitialProfile ? "is-required" : "is-optional")">@(isInitialProfile ? "الزامی" : "اختیاری در ویرایش")</span>
                 <div class="seller-document-preview">
-                    <img src="@(string.IsNullOrEmpty(Model.PhotoOfBusinessLicense) ? null : FilePaths.SellerInfoPath + Model.PhotoOfBusinessLicense)"
+                    <img src="@(string.IsNullOrEmpty(Model.PhotoOfBusinessLicense) ? null : Url.Action("Read", "SellerDocument", new { area = "Seller", kind = "business-license" }))"
                          alt="عکس جواز کسب" ImageFile="2" />
                     <span class="seller-document-empty"><i class="fa fa-file-text-o" aria-hidden="true"></i> پیش‌نمایش تصویر</span>
                 </div>
                 <div class="seller-document-picker">
                     <i class="fa fa-upload" aria-hidden="true"></i>
                     <span aria-hidden="true">انتخاب تصویر</span>
-                    <input asp-for="ImageOfBusinessLicense" type="file" accept=".jpg,.jpeg,.png" ImageInput="2"
+                    <input asp-for="ImageOfBusinessLicense" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif" ImageInput="2"
                            aria-describedby="ImageOfBusinessLicense-hint" />
                 </div>
-                <small id="ImageOfBusinessLicense-hint" class="seller-document-hint" aria-live="polite">JPG یا PNG</small>
+                <small id="ImageOfBusinessLicense-hint" class="seller-document-hint" aria-live="polite">JPG، PNG، WebP، HEIC/HEIF (حداکثر ۸ مگابایت)</small>
                 <span asp-validation-for="ImageOfBusinessLicense" class="text-danger"></span>
             </div>
             <div class="seller-document">
@@ -171,10 +173,10 @@
                 <div class="seller-document-picker">
                     <i class="fa fa-upload" aria-hidden="true"></i>
                     <span aria-hidden="true">انتخاب تصویر</span>
-                    <input asp-for="ImageCompanyLogo" type="file" accept=".jpg,.jpeg,.png" ImageInput="3"
+                    <input asp-for="ImageCompanyLogo" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif" ImageInput="3"
                            aria-describedby="ImageCompanyLogo-hint" />
                 </div>
-                <small id="ImageCompanyLogo-hint" class="seller-document-hint" aria-live="polite">JPG یا PNG</small>
+                <small id="ImageCompanyLogo-hint" class="seller-document-hint" aria-live="polite">JPG، PNG، WebP، HEIC/HEIF (حداکثر ۸ مگابایت)</small>
                 <span asp-validation-for="ImageCompanyLogo" class="text-danger"></span>
             </div>
         </div>
