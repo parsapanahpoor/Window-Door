@@ -82,6 +82,35 @@ foreach (var (format, ext) in new[] {
     }
     finally { Directory.Delete(folder, recursive: true); }
 }
+// Simulate an iPhone JPEG whose pixels are landscape while EXIF orientation 6
+// tells a viewer to rotate 90 degrees clockwise. This is a genuine TIFF/EXIF APP1
+// segment, not a mock orientation property.
+using (var landscape = new MagickImage(SolidPng(320, 240), MagickFormat.Png))
+{
+    var jpeg = landscape.ToByteArray(MagickFormat.Jpeg);
+    byte[] orientationApp1 =
+    [
+        0xff, 0xe1, 0x00, 0x22, // APP1 segment, 34 bytes including length
+        0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // Exif signature
+        0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, // little-endian TIFF header
+        0x01, 0x00, // one IFD entry
+        0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, // Orientation=6
+        0x00, 0x00, 0x00, 0x00 // no next IFD
+    ];
+    using var withExif = new MemoryStream();
+    withExif.Write(jpeg.AsSpan(0, 2));
+    withExif.Write(orientationApp1);
+    withExif.Write(jpeg.AsSpan(2));
+    var fixture = withExif.ToArray();
+    using var decodedSource = new MagickImage(fixture, MagickFormat.Jpeg);
+    Assert(decodedSource.GetExifProfile() != null && decodedSource.Orientation == OrientationType.RightTop,
+        "Expected genuine EXIF orientation 6 in the upload fixture");
+    Assert(SellerDocumentImage.TryNormalize(Upload(fixture, "rotated.jpg", "image/jpeg"),
+        out var normalizedRotation, out var error), "EXIF-oriented upload failed: " + error);
+    using var rotated = new MagickImage(normalizedRotation!.OpenReadStream(), MagickFormat.Jpeg);
+    Assert(rotated.Width == 240 && rotated.Height == 320, "EXIF orientation did not rotate pixels");
+    Assert(rotated.GetExifProfile() == null, "EXIF must be stripped after applying orientation");
+}
 Assert(!SellerDocumentImage.TryNormalize(Upload("<svg xmlns='http://www.w3.org/2000/svg'/>"u8.ToArray(),
     "fake.png", "image/png"), out _, out _), "SVG spoof accepted");
 Assert(!SellerDocumentImage.TryNormalize(Upload(new byte[SellerDocumentImage.MaxInputBytes + 1],
