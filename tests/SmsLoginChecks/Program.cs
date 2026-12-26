@@ -27,8 +27,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Window.Application.Services.Services;
 
-var code = new AddSellerPersonalInfoViewModel { NationalCode = "۰۱۲٣۴۵٦۷۸۹" };
-Check(code.NationalCode == "0123456789" && Window.Domain.Validation.NationalCodeText.IsValid(code.NationalCode),
+var nationalCodeFixture = new AddSellerPersonalInfoViewModel { NationalCode = "۰۱۲٣۴۵٦۷۸۹" };
+Check(nationalCodeFixture.NationalCode == "0123456789" && Window.Domain.Validation.NationalCodeText.IsValid(nationalCodeFixture.NationalCode),
     "NationalCode normalizes Persian/Arabic digits and preserves a leading zero");
 Check(Window.Domain.Validation.NationalCodeText.IsValid("9876543210"),
     "NationalCode accepts ten-digit codes beyond Int32.MaxValue");
@@ -1979,6 +1979,7 @@ try
                 var initialRows = await initialCheckDb.SmsNotificationOutbox
                     .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{initialMarket.Id}:")).ToListAsync();
                 Check(initialProfile.CompanyName == "شرکت اولین ارسال"
+                    && initialProfile.NationalCode == "0987654321"
                     && initialProfile.PhotoOfNationalCode != null
                     && initialProfile.PhotoOfBusinessLicense != null
                     && initialProfile.CompanyLogo != null,
@@ -2809,7 +2810,7 @@ try
                 var service = new SellerService(upgNewCycleDb, null!, null!, sender,
                     new SmsNotificationQueue(upgNewCycleDb, sender, upgReviewConfig, clock,
                         NullLogger<SmsNotificationQueue>.Instance, null!));
-                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(UpgModel("1234567893", "شرکت تاریخی در انتظار"), historicalWaiting.UserId)
+                Check(await service.UpdateSellerPersonalInfoFromSellerPanel(UpgModel("9876543210", "شرکت تاریخی در انتظار"), historicalWaiting.UserId)
                     == Window.Domain.ViewModels.Seller.PersonalInfo.UpdateSellerPersonalInfoResul.Success,
                     "A real edit after admin approval starts a new cycle");
             }
@@ -2821,6 +2822,7 @@ try
                     .Where(row => row.EventKey.StartsWith($"SellerReviewRequested:{historicalWaiting.Id}:")).ToListAsync();
                 var newRows = rows.Where(row => row.EventKey != $"SellerReviewRequested:{historicalWaiting.Id}:{upgBaselineCycle:N}").ToList();
                 Check(market.ReviewCycleId is not null && market.ReviewCycleId != upgBaselineCycle
+                    && info.NationalCode == "9876543210"
                     && info.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations
                     && market.MarketPersonalsInfoState == Window.Domain.Entities.Market.MarketPersonalsInfoState.WaitingForConfirmPersonalInformations,
                     "The post-approval edit returns to review with a new cycle");
@@ -2900,6 +2902,49 @@ try
                         && row.EventKey != $"SellerRegistered:{freshMarketId}" && row.RecipientMobile == "09100002003"),
                     "Historical stores keep no new registration rows");
             }
+            // The down migration must refuse an otherwise valid new code outside the old Int32 range.
+            var downBlocked = false;
+            try
+            {
+                await migrator.MigrateAsync("20261207200943_AddSellerFirstMonthPayment");
+            }
+            catch (SqlException error) when (error.Number == 51000)
+            {
+                downBlocked = true;
+            }
+            Check(downBlocked, "NationalCode rollback rejects unrepresentable new values");
+            await using (var rollbackCheckDb = new WindowDbContext(upgradeOptions))
+            {
+                Check(await rollbackCheckDb.MarketPersonalInfo.AnyAsync(row => row.NationalCode == "9876543210"),
+                    "Rejected rollback keeps the new code and text schema intact");
+                await rollbackCheckDb.Database.ExecuteSqlRawAsync(
+                    "UPDATE [MarketPersonalInfo] SET [NationalCode] = N'0123456789' WHERE [NationalCode] = N'9876543210'");
+            }
+            downBlocked = false;
+            try
+            {
+                await migrator.MigrateAsync("20261207200943_AddSellerFirstMonthPayment");
+            }
+            catch (SqlException error) when (error.Number == 51000)
+            {
+                downBlocked = true;
+            }
+            Check(downBlocked, "NationalCode rollback rejects a leading zero even within the old numeric range");
+            await using (var rollbackCheckDb = new WindowDbContext(upgradeOptions))
+            {
+                Check(await rollbackCheckDb.MarketPersonalInfo.AnyAsync(row => row.NationalCode == "0123456789"),
+                    "Rejected rollback preserves the leading zero");
+                // Restore a representable synthetic fixture only; never perform this correction in production.
+                await rollbackCheckDb.Database.ExecuteSqlRawAsync(
+                    "UPDATE [MarketPersonalInfo] SET [NationalCode] = N'1234567893' WHERE [NationalCode] = N'0123456789'");
+            }
+            await migrator.MigrateAsync("20261207200943_AddSellerFirstMonthPayment");
+            await migrator.MigrateAsync();
+            await using (var roundTripCheckDb = new WindowDbContext(upgradeOptions))
+                Check(await roundTripCheckDb.MarketPersonalInfo.AnyAsync(row => row.NationalCode == "-2147483648")
+                    && await roundTripCheckDb.MarketPersonalInfo.AnyAsync(row => row.NationalCode == "1234567893"),
+                    "Representable historical values round-trip through Down and Up without alteration");
+
             Console.WriteLine("PASS: real migration upgrade preserves historical stores with baselines and no outbox.");
         }
     }
