@@ -113,7 +113,7 @@ public static class SellerDocumentImage
                 image.Resize(400, 300);
                 image.Quality = 85;
                 var thumb = image.ToByteArray(MagickFormat.Jpeg);
-                normalized = new NormalizedFile(jpeg, thumb, file.Name);
+                normalized = new NormalizedFile(jpeg, thumb, file.Name, file.Headers);
                 error = string.Empty;
                 return true;
             }
@@ -172,17 +172,29 @@ public static class SellerDocumentImage
         thumbStream.Write(safe.Thumbnail);
     }
 
-    private sealed class NormalizedFile : FormFile
+    private sealed class NormalizedFile : IFormFile
     {
         public byte[] Jpeg { get; }
         public byte[] Thumbnail { get; }
-        public NormalizedFile(byte[] jpeg, byte[] thumbnail, string originalField)
-            : base(new MemoryStream(jpeg, writable: false), 0, jpeg.Length, originalField, "normalized.jpg")
+        public string ContentType => "image/jpeg";
+        public string ContentDisposition => string.Empty;
+        public IHeaderDictionary Headers { get; }
+        public long Length => Jpeg.LongLength;
+        public string Name { get; }
+        public string FileName => "normalized.jpg";
+
+        // Header reference is request-scoped only and is never persisted or logged.
+        public NormalizedFile(byte[] jpeg, byte[] thumbnail, string originalField, IHeaderDictionary headers)
         {
             Jpeg = jpeg;
             Thumbnail = thumbnail;
-            Headers = new HeaderDictionary();
-            ContentType = "image/jpeg";
+            Name = originalField;
+            Headers = headers;
         }
+
+        public Stream OpenReadStream() => new MemoryStream(Jpeg, writable: false);
+        public void CopyTo(Stream target) => target.Write(Jpeg, 0, Jpeg.Length);
+        public Task CopyToAsync(Stream target, CancellationToken cancellationToken = default)
+            => target.WriteAsync(Jpeg, 0, Jpeg.Length, cancellationToken);
     }
 }

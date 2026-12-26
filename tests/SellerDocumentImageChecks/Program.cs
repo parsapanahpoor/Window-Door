@@ -60,7 +60,11 @@ foreach (var (format, ext) in new[] {
     (MagickFormat.WebP, ".webp"), (MagickFormat.Heic, ".heic") })
 {
     using var synthetic = new MagickImage(SolidPng(320, 240), MagickFormat.Png);
-    var bytes = synthetic.ToByteArray(format);
+    // Independent 320x240 solid-color HEIC encoded with libheif via pillow-heif.
+    // HEIC is read-only in some Magick builds, so do not require its encoder.
+    var bytes = format == MagickFormat.Heic
+        ? Convert.FromBase64String("AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAVZtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABegABAAAAAAAAAHMAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA1mlwcnAAAAC3aXBjbwAAAHhodmNDAQNwAAAAkAAAAAAAPPAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAPLoCQGEAAQArQgEBA3AAAAMAkAAAAwAAAwA8oAoIDxZbqSSmubgIaDAgAAADAyAAAAMAIWIAAQAHRAHBcrBiQAAAABNjb2xybmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAAFAAAAA8AAAABBwaXhpAAAAAAMICAgAAAAXaXBtYQAAAAAAAAABAAEEgQIDBAAAAHttZGF0AAAAbygBrwTyGlUSgEEyacv/uV/+R9ZR//8WhpPRxgzsYM5OKdCKEOqUAAADAAADAHlAAGVS9UoAAAMAAAMAAAMAAAMAABpwAAADAAADAAADAAADAAADAABfQAAAAwAAAwAAAwAAAwAAAwAAAwAAAwADHg==")
+        : synthetic.ToByteArray(format);
     // Generic MIME is legitimate for several browser/phone upload combinations.
     Assert(SellerDocumentImage.TryNormalize(Upload(bytes, "mobile" + ext, "application/octet-stream"),
         out var normalized, out var error), "Could not normalize " + format + ": " + error);
