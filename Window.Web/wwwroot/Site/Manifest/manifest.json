@@ -4,39 +4,64 @@
   "description": "This Is App About Doors And Windows Price",
   "icons": [
     {
-      "src": "logo48.jpg",
+      "src": "logo48.jpg?v=20261226",
       "type": "image/jpeg",
-      "sizes": "48x48"
+      "sizes": "48x48",
+      "purpose": "any"
     },
     {
-      "src": "logo96.jpg",
+      "src": "logo96.jpg?v=20261226",
       "type": "image/jpeg",
-      "sizes": "96x96"
+      "sizes": "96x96",
+      "purpose": "any"
     },
     {
-      "src": "logo144.png",
+      "src": "logo144.png?v=20261226",
       "type": "image/png",
-      "sizes": "144x144"
+      "sizes": "144x144",
+      "purpose": "any"
     },
     {
-      "src": "logo192.png",
+      "src": "logo192.png?v=20261226",
       "type": "image/png",
-      "sizes": "192x192"
+      "sizes": "192x192",
+      "purpose": "any"
     },
     {
-      "src": "logo256.png",
+      "src": "logo256.png?v=20261226",
       "type": "image/png",
-      "sizes": "256x256"
+      "sizes": "256x256",
+      "purpose": "any"
     },
     {
-      "src": "logo384.png",
+      "src": "logo384.png?v=20261226",
       "type": "image/png",
-      "sizes": "384x384"
+      "sizes": "384x384",
+      "purpose": "any"
     },
     {
-      "src": "logo512.png",
+      "src": "logo512.png?v=20261226",
       "type": "image/png",
-      "sizes": "512x512"
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "logo1024.png?v=20261226",
+      "type": "image/png",
+      "sizes": "1024x1024",
+      "purpose": "any"
+    },
+    {
+      "src": "logo512-maskable.png?v=20261226",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    },
+    {
+      "src": "logo1024-maskable.png?v=20261226",
+      "type": "image/png",
+      "sizes": "1024x1024",
+      "purpose": "maskable"
     }
   ],
   "start_url": "/?utm_source=homescreen",

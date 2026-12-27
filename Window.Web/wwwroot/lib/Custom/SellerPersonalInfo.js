@@ -21,7 +21,7 @@ function RefreshWizardSection(step) {
         return;
     }
 
-    fetch(location.href, { headers: { "X-Requested-With": "XMLHttpRequest" } })
+    fetch('/Seller/SellerPersonalInfo/ListOfPersonalInfo', { headers: { "X-Requested-With": "XMLHttpRequest" } })
         .then(response => {
             if (!response.ok) throw new Error("Refresh failed");
             return response.text();
@@ -34,7 +34,7 @@ function RefreshWizardSection(step) {
             target.replaceWith(replacement);
             window.sellerWizard?.setStep(window.sellerWizard.currentStep);
         })
-        .catch(() => location.reload());
+        .catch(() => ShowMessage("خطا", "به‌روزرسانی نمایش اطلاعات ممکن نشد. برای حفظ فایل‌های انتخاب‌شده صفحه را دوباره بارگذاری نکردیم.", "error"));
 }
 
 function PersonalLinkFormSubmited(response) {

@@ -1,0 +1,7 @@
+# Seller national code migration
+
+National codes are text identifiers. Seller request DTOs normalize Persian and Arabic-Indic digits to ASCII and demand exactly ten digits, rejecting all-zero input (the previous positive-number requirement). The underlying entity allows 11 characters solely to retain signed historical Int32 values unchanged. No check-digit verification or reconstruction of leading zeros is implied. Historical invalid codes retain their original decimal text and must be corrected by their owner on a profile edit. Existing approved profiles are not moved to a different state by this migration.
+
+The EF migration changes the existing SQL Server column from int to nvarchar(11) with exact decimal conversion, no destructive backfill or invented leading zeros. Run under the application's normal stopped/offline release process, with a tested database backup and restore plan before migration. An old binary cannot safely read the new schema. Down refuses rollback if any value cannot convert to Int32 and round-trip exactly (including leading zeros, overflow or unexpected text). After such a write, roll forward or recover from a validated backup with explicit reconciliation of later writes; never force conversion. No production data was used in development.
+
+Test with disposable SQL Server and the existing SmsLoginChecks DB-only runner (historical migration, normalization and profile transactions).

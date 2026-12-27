@@ -48,6 +48,20 @@ namespace Window.Application.StticTools
         public static readonly string SellerInfoPathServer = ResolveSellerPath("WINDOW_SELLER_INFO_PATH", "wwwroot/content/images/SellerInfo/main/");
         public static readonly string SellerInfoPathThumbServer = ResolveSellerPath("WINDOW_SELLER_INFO_THUMB_PATH", "wwwroot/content/images/SellerInfo/thumb/");
 
+        // Sensitive identity documents must never be written beneath wwwroot.
+        public static string SellerPrivateDocumentPathServer
+        {
+            get
+            {
+                var path = Path.GetFullPath(ResolveSellerPath("WINDOW_SELLER_PRIVATE_DOCUMENT_PATH", "App_Data/SellerDocuments"));
+                var webRoot = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"));
+                var relative = Path.GetRelativePath(webRoot, path);
+                if (!Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                    throw new InvalidOperationException("Seller identity documents cannot be stored under the web root.");
+                return path;
+            }
+        }
+
         private static string ResolveSellerPath(string variable, string relative)
         {
             // Test runners can redirect seller image storage to an isolated directory.

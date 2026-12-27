@@ -26,8 +26,6 @@
     <!-- Icons via Font Awesome -->
     <link rel="stylesheet" href="/Landing/css/font-awesome.min.css" />
 
-    @*Manifest*@
-    <link rel="manifest" href="~/Site/Manifest/manifest.json">
 
     <!-- #94151D,#EF394E -->
     <style>
@@ -41,6 +39,7 @@
             font-size: clamp(30px, 5vw, 52px);
             line-height: 1.25;
         }
+        .landing-brand-mark { width: clamp(30px, 5vw, 44px); height: auto; margin-inline-end: 8px; border-radius: 9px; vertical-align: middle; }
         body.color-scheme-sky .splash .lead {
             margin: 7px 0 0;
             color: #173049;
@@ -163,7 +162,7 @@
         <div class="centered-unit">
             <div class="landing-layout">
                 <!-- Main header -->
-                <h1 class="title_header">پنجره یاب</h1>
+                <h1 class="title_header"><img src="~/Site/Manifest/logo144.png" asp-append-version="true" class="landing-brand-mark" alt="" width="44" height="44" /> پنجره یاب</h1>
                 <!-- Sub header -->
                 <p class="lead"> مرجع قیمت گذاری درب و پنجره در ایران</p>
                 <nav class="landing-cards" aria-label="بخش‌های پنجره‌یاب">

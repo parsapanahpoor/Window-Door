@@ -40,7 +40,7 @@ jobs:
           aapt="$ANDROID_HOME/build-tools/34.0.0/aapt"
           "$aapt" dump badging "$apk" > /tmp/twa-badging.txt
           cat /tmp/twa-badging.txt
-          grep -F "package: name='ir.panjerehyab.twa' versionCode='2' versionName='1.0.0.1'" /tmp/twa-badging.txt
+          grep -F "package: name='ir.panjerehyab.twa' versionCode='3' versionName='1.0.0.2'" /tmp/twa-badging.txt
           grep -Fx "sdkVersion:'19'" /tmp/twa-badging.txt
           grep -Fx "targetSdkVersion:'34'" /tmp/twa-badging.txt
           "$aapt" dump --values resources "$apk" > /tmp/twa-resources.txt

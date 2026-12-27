@@ -262,7 +262,7 @@
                                                     </div>
 
                                                     <div class="col-md-12 tc mt-10px">
-                                                        <img src="@(string.IsNullOrEmpty(Model.PhotoOfNationalCode) ? FilePaths.DefaultUserAvatar : FilePaths.SellerInfoPath + Model.PhotoOfNationalCode)" class="image-style" ImageFile="2" />
+                                                        <img src="@(string.IsNullOrEmpty(Model.PhotoOfNationalCode) ? FilePaths.DefaultUserAvatar : Url.Action("Read", "SellerDocument", new { area = "Admin", marketId = ViewBag.marketId, kind = "national-card" }))" class="image-style" ImageFile="2" />
                                                     </div>
 
                                                 </div>
@@ -287,7 +287,7 @@
                                                     </div>
 
                                                     <div class="col-md-12 tc mt-10px">
-                                                        <img src="@(string.IsNullOrEmpty(Model.PhotoOfBusinessLicense) ? FilePaths.DefaultUserAvatar : FilePaths.SellerInfoPath + Model.PhotoOfBusinessLicense)" class="image-style" ImageFile="1" />
+                                                        <img src="@(string.IsNullOrEmpty(Model.PhotoOfBusinessLicense) ? FilePaths.DefaultUserAvatar : Url.Action("Read", "SellerDocument", new { area = "Admin", marketId = ViewBag.marketId, kind = "business-license" }))" class="image-style" ImageFile="1" />
                                                     </div>
 
                                                 </div>

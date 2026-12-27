@@ -34,7 +34,14 @@ namespace Window.Domain.ViewModels.Seller.PersonalInfo
 
         [Display(Name = "کد ملی ")]
         [Required(ErrorMessage = "این فیلد الزامی است .")]
-        public int NationalCode { get; set; }
+        [RegularExpression(Window.Domain.Validation.NationalCodeText.InputPattern, ErrorMessage = Window.Domain.Validation.NationalCodeText.InvalidMessage)]
+        public string NationalCode
+        {
+            get => _nationalCode;
+            set => _nationalCode = Window.Domain.Validation.NationalCodeText.Normalize(value);
+        }
+
+        private string _nationalCode = string.Empty;
 
         [Display(Name = "عکس جواز کسب")]
         [Required(ErrorMessage = "این فیلد الزامی است .")]

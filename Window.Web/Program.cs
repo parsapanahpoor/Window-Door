@@ -37,8 +37,11 @@ builder.Services.Configure<RequestLocalizationOptions>(ApplicationRequestLocaliz
 
 builder.Services.AddProgressiveWebApp(new PwaOptions
 {
-    CacheId = "panjerehyab-web-202611-inquiry",
+    CacheId = "panjerehyab-web-20261226-brand-icons",
     Strategy = ServiceWorkerStrategy.Minimal,
+    // Views emit one versioned manifest link through the shared favicon partial.
+    RegisterWebmanifest = false,
+    ServiceWorkerCacheControlMaxAge = 0,
     AllowHttp = builder.Environment.IsDevelopment()
 }, "/Site/Manifest/manifest.json");
 

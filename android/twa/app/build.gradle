@@ -31,7 +31,7 @@ def twaManifest = [
     navigationColorDark: '#3367D6', // The color used for the dark navbar.
     navigationDividerColor: '#3367D6', // The navbar divider color.
     navigationDividerColorDark: '#3367D6', // The dark navbar divider color.
-    backgroundColor: '#3367D6', // The color used for the splash screen background.
+    backgroundColor: '#FCE1E6', // The color used for the splash screen background.
     enableNotifications: true, // Set to true to enable notification delegation.
     // Every shortcut must include the following fields:
     // - name: String that will show up in the shortcut.
@@ -56,8 +56,8 @@ android {
         applicationId "ir.panjerehyab.twa"
         minSdkVersion 19
         targetSdkVersion 34
-        versionCode 2
-        versionName "1.0.0.1"
+        versionCode 3
+        versionName "1.0.0.2"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name

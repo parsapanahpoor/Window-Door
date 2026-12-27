@@ -1203,8 +1203,10 @@ namespace Window.Infra.Data.Migrations
                     b.Property<int>("MarketPersonalsInfoState")
                         .HasColumnType("int");
 
-                    b.Property<int>("NationalCode")
-                        .HasColumnType("int");
+                    b.Property<string>("NationalCode")
+                        .IsRequired()
+                        .HasMaxLength(11)
+                        .HasColumnType("nvarchar(11)");
 
                     b.Property<string>("PeriodTimesOfWork")
                         .IsRequired()

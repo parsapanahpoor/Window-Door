@@ -15,6 +15,7 @@
 @section Scripts
 {
 <partial name="_JqueryValidation" />
+<script src="~/js/seller-profile-submit.js" asp-append-version="true"></script>
 
 <script>
 
@@ -68,8 +69,9 @@ $("#StateId").change(function () {
 </li>
 }
 
-<form method="post" asp-action="AddPersonalInfo" asp-controller="SellerPersonalInfo" asp-area="Seller" enctype="multipart/form-data">
-    <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+<form data-seller-profile-submit data-documents-required="true" method="post" asp-action="AddPersonalInfo" asp-controller="SellerPersonalInfo" asp-area="Seller" enctype="multipart/form-data">
+    <div asp-validation-summary="All" class="text-danger" role="alert" tabindex="-1"></div>
+        <p data-profile-submit-status role="status" aria-live="polite"></p>
 
     <div class="col-lg-12 col-sm-12 col-xs-12">
         <div class="widget">
@@ -94,7 +96,7 @@ $("#StateId").change(function () {
             <div class="widget-body">
                 <p>فیلدهای دارای نشان «الزامی» باید در این فرم تکمیل شوند. تصاویر جواز کسب، کارت ملی و لوگو در ثبت اولیه الزامی‌اند.</p>
                 <p>لینک‌ها و نمونه‌کارها بخش‌های اختیاری پروفایل هستند و نبودشان مانع ذخیرهٔ همین فرم نیست.</p>
-                <p>لطفا اعداد را با ارقام لاتین وارد کنید؛ ارقام فارسی پذیرفته نمی‌شوند.</p>
+                <p>کد ملی را با ۱۰ رقم فارسی یا انگلیسی وارد کنید. تصاویر JPG، PNG، WebP و HEIC/HEIF تا ۸ مگابایت پذیرفته می‌شوند.</p>
             </div>
         </div>
     </div>
@@ -114,7 +116,7 @@ $("#StateId").change(function () {
                                 <div class="row">
 
                                     <div class="form-group col-md-12 col-sm-12">
-                                        <label asp-for="NationalCode"></label><span class="seller-field-requirement is-required">الزامی</span>
+                                        <label asp-for="NationalCode" maxlength="10" inputmode="numeric" dir="ltr"></label><span class="seller-field-requirement is-required">الزامی</span>
                                         <input type="text" class="form-control" asp-for="NationalCode">
                                         <span class="text-danger" asp-validation-for="NationalCode"></span>
                                     </div>
@@ -261,7 +263,7 @@ $("#StateId").change(function () {
                             </div>
                             <div class="widget-body">
                                 <div class="row">
-                                    <input type="file" class="display-none " asp-for="PhotoOfBusinessLicense" id="UserAvatar1" ImageInput="1" accept=".jpg,.jpeg,.png" />
+                                    <input type="file" class="display-none " asp-for="PhotoOfBusinessLicense" id="UserAvatar1" ImageInput="1" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif" />
 
                                     <div class="col-md-12">
                                         <label for="UserAvatar1" class="file-input-style">
@@ -294,7 +296,7 @@ $("#StateId").change(function () {
                             </div>
                             <div class="widget-body">
                                 <div class="row">
-                                    <input type="file" class="display-none " asp-for="PhotoOfNationalCode" ImageInput="2" id="UserAvatar2" accept=".jpg,.jpeg,.png" />
+                                    <input type="file" class="display-none " asp-for="PhotoOfNationalCode" ImageInput="2" id="UserAvatar2" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif" />
 
                                     <div class="col-md-12">
                                         <label for="UserAvatar2" class="file-input-style">
@@ -327,7 +329,7 @@ $("#StateId").change(function () {
                             </div>
                             <div class="widget-body">
                                 <div class="row">
-                                    <input type="file" class="display-none " asp-for="CompanyLogo" id="UserAvatar3" ImageInput="3" accept=".jpg,.jpeg,.png" />
+                                    <input type="file" class="display-none " asp-for="CompanyLogo" id="UserAvatar3" ImageInput="3" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif" />
 
                                     <div class="col-md-12">
                                         <label for="UserAvatar3" class="file-input-style">

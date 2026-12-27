@@ -349,3 +349,8 @@ After each task append a concise outcome with commit/evidence, tests executed, u
 ## Inquiry product quotas (INQ-27) — 2026-12-22
 - Owner approved removing all seller-type product quantity ceilings for inquiry pricing. Both ProductService preflight methods now retain their existence checks without counting products. Brand/material selection, active-store creation, pricing validation and ownership rules are unchanged. No schema change or deployment.
 - Added isolated InquiryOwnershipChecks regression for all three seller types, positive persisted rates and invalid brands/inactive-store creation. CI compiles the runner; isolated SQL/browser acceptance remains pending.
+
+## Unified website and PWA branding — 2026-12-26
+- New approved 3D wooden open-door/four-pane-window brand source is stored in branding/panjerehyab-icon.png. Public, account, admin, seller, user and legacy shop document heads use a shared versioned favicon/touch/manifest partial.
+- iOS failure traced to the missing homepage Apple Touch Icon and the absent relative path on other public layouts. The web root now contains opaque 180x180 Apple Touch icons; the unchanged manifest includes opaque 192/512/1024 any and separate 512/1024 maskable PNGs. Service worker cache revision bumped. Old referenced icon filenames remain valid.
+- No database or SMS changes; no new dependencies. Native Android icon and market listing are separate release steps. iOS installation is not device-tested; existing shortcuts may need re-addition to refresh their cached icon.

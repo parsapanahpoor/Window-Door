@@ -22,7 +22,8 @@ namespace Window.Domain.Entities.Market
 
         public ulong MarketId { get; set; }
 
-        public int NationalCode { get; set; }
+        [Required, MaxLength(11)] // Keep the exact decimal text of signed legacy Int32 values.
+        public string NationalCode { get; set; } = string.Empty;
 
         public string PhotoOfBusinessLicense { get; set; }
 
