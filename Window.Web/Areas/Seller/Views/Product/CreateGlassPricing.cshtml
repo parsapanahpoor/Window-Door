@@ -23,6 +23,17 @@
 }
 
 
+@if (ViewBag.PercentagePage is Window.Application.Services.Services.PricingPage pricingPage)
+{
+    ViewData["PricingGlassPage"] = true;
+    <partial name="_PricingMode" model="pricingPage.Settings" />
+    if (pricingPage.Settings.IsPercentage)
+    {
+        <partial name="_PercentageRates" model="pricingPage" />
+    }
+}
+@if (ViewBag.PercentagePage is not Window.Application.Services.Services.PricingPage pp || !pp.Settings.IsPercentage)
+{
 <div class="row">
     <div class="col-lg-12 col-sm-12">
         <div class="widget">
@@ -79,3 +90,5 @@
 
 </div>
 
+
+}

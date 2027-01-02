@@ -1,0 +1,50 @@
+@using Window.Application.Services.Services
+@model ReferencePage
+@{ ViewData["Title"] = "قیمت مرجع قطعات و شیشه"; }
+<div class="well" dir="rtl">
+    <h3>قیمت‌های مرجع</h3>
+    <p>مبلغ به ریال و با همان واحد ثبت قیمت فعلی هر قطعه وارد شود. تغییر قیمت‌های مرجع بلافاصله در محاسبه جدید فروشندگان درصدی اعمال می‌شود.</p>
+    <form method="get" asp-area="Admin" asp-controller="Segment" asp-action="ReferencePrices">
+        <label for="brandId">برند یا شیشه</label>
+        <select id="brandId" class="form-control" name="brandId">
+            <option value="" selected="@(!Model.BrandId.HasValue)">شیشه‌ها</option>
+            @foreach (var brand in Model.Brands) { <option value="@brand.Id" selected="@(Model.BrandId == brand.Id)">@brand.Name</option> }
+        </select>
+        <button class="btn btn-default" type="submit">نمایش قیمت‌ها</button>
+    </form>
+    <form method="post" asp-area="Admin" asp-controller="Segment" asp-action="SaveReferencePrices">
+        <input type="hidden" name="brandId" value="@Model.BrandId" />
+        <p>تعداد قیمت ثبت‌شده: @Model.Rows.Count(r => r.Price.HasValue) از @Model.Rows.Count</p>
+        <div class="table-responsive">
+            <table class="table table-bordered">
+                <thead><tr><th>نام</th><th>قیمت مرجع (ریال)</th></tr></thead>
+                <tbody>
+                    @foreach (var row in Model.Rows)
+                    {
+                        <tr><td>@row.Name <small>(@row.Unit)</small></td><td><input class="form-control" type="number" min="1" max="2147483647" step="1" aria-label="@row.Name" name="prices[@row.ItemId]" value="@row.Price" /><input type="hidden" name="originals[@row.ItemId]" value="@row.Price" /></td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p>فیلد خالی بدون تغییر باقی می‌ماند.</p>
+        <button type="submit" class="btn btn-success">ثبت قیمت‌ها</button>
+    </form>
+</div>
+
+@if (Model.History.Count > 0)
+{
+    <div class="well" dir="rtl">
+        <h4>۲۰ تغییر آخر قیمت مرجع</h4>
+        <div class="table-responsive">
+            <table class="table table-bordered">
+                <thead><tr><th>قطعه</th><th>قبلی (ریال)</th><th>جدید (ریال)</th><th>زمان UTC</th></tr></thead>
+                <tbody>
+                @foreach (var entry in Model.History)
+                {
+                    <tr><td>@(Model.Rows.FirstOrDefault(r => r.ItemId == entry.ItemId)?.Name ?? entry.ItemId.ToString())</td><td>@entry.PreviousPrice</td><td>@entry.Price</td><td>@entry.UpdatedAtUtc.ToString("yyyy-MM-dd HH:mm")</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

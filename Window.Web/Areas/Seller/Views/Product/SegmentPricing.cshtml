@@ -21,6 +21,17 @@
         <a href="javascript:void(0)"> @ViewData["Title"] </a>
     </li>
 }
+@if (ViewBag.PercentagePage is Window.Application.Services.Services.PricingPage pricingPage)
+{
+    ViewData["PricingProductId"] = Model.ProductId;
+    <partial name="_PricingMode" model="pricingPage.Settings" />
+    if (pricingPage.Settings.IsPercentage)
+    {
+        <partial name="_PercentageRates" model="pricingPage" />
+    }
+}
+@if (ViewBag.PercentagePage is not Window.Application.Services.Services.PricingPage pp || !pp.Settings.IsPercentage)
+{
     <div class="profile-container">
 
         <div class="profile-body">
@@ -260,3 +271,5 @@
         </div>
     </div>
 </div>
+
+}

@@ -1,6 +1,8 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Window.Application.Security;
+using Window.Application.Extensions;
 using Window.Application.Services.Interfaces;
+using Window.Application.Services.Services;
 using Window.Domain.Entities.Glass;
 using Window.Domain.Entities.Segment;
 using Window.Domain.ViewModels.Admin.Segment;
@@ -14,13 +16,28 @@ namespace Window.Web.Areas.Admin.Controllers
         #region Ctor
 
         private readonly ISegmentService _segmentService;
+        private readonly PercentagePricingService _pricing;
 
-        public SegmentController(ISegmentService segmentService)
+        public SegmentController(ISegmentService segmentService, PercentagePricingService pricing)
         {
             _segmentService = segmentService;
+            _pricing = pricing;
         }
 
         #endregion
+
+        [HttpGet]
+        public async Task<IActionResult> ReferencePrices(ulong? brandId) => View(await _pricing.GetReferences(brandId));
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> SaveReferencePrices(ulong? brandId, Dictionary<ulong, int?> prices, Dictionary<ulong, int?> originals)
+        {
+            if (ModelState.IsValid && await _pricing.SaveReferences(brandId, prices, User.GetUserId(), originals))
+                TempData[SuccessMessage] = "قیمت‌های مرجع ثبت شدند.";
+            else
+                TempData[ErrorMessage] = "قیمت‌های واردشده نامعتبرند یا صفحه قدیمی است؛ نرخ تازه را بررسی کنید.";
+            return RedirectToAction(nameof(ReferencePrices), new { brandId });
+        }
 
         #region Segment
 

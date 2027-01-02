@@ -1,9 +1,11 @@
-#region Usings
+﻿#region Usings
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Window.Application.Extensions;
 using Window.Application.Services.Interfaces;
+using Window.Application.Services.Services;
+using Window.Domain.Entities.Pricing;
 using Window.Domain.Enums.SellerType;
 using Window.Domain.ViewModels.Seller.Pricing;
 using Window.Domain.ViewModels.Seller.Product;
@@ -18,10 +20,12 @@ public class ProductController : SellerBaseController
     #region Ctor
 
     private readonly IProductService _productService;
+    private readonly PercentagePricingService _pricing;
 
-    public ProductController(IProductService productService)
+    public ProductController(IProductService productService, PercentagePricingService pricing)
     {
         _productService = productService;
+        _pricing = pricing;
     }
 
     #endregion
@@ -31,6 +35,7 @@ public class ProductController : SellerBaseController
     public async Task<IActionResult> FilterProducts(FilterProductSellerSideViewModel filter)
     {
         filter.UserId = User.GetUserId();
+        ViewBag.PricingSettings = await _pricing.GetSettings(User.GetUserId());
         return View(await _productService.FilterProductSellerSideViewModel(filter));
     }
 
@@ -108,6 +113,7 @@ public class ProductController : SellerBaseController
         #region Segment Pricing
 
         ViewBag.SegmentPRicing = await _productService.FillSegmentPricing(productId , User.GetUserId());
+        ViewBag.PercentagePage = await _pricing.GetPage(User.GetUserId(), productId);
 
         #endregion
 
@@ -156,6 +162,7 @@ public class ProductController : SellerBaseController
         #region Glass Pricing
 
         ViewBag.GlassPricing = await _productService.FillGlassPricing(User.GetUserId());
+        ViewBag.PercentagePage = await _pricing.GetPage(User.GetUserId(), null);
 
         #endregion
 
@@ -201,6 +208,31 @@ public class ProductController : SellerBaseController
     }
 
     #endregion
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SavePricingMode(SellerPricingMode? mode, string? percentage, ulong? productId, bool glassPage = false)
+    {
+        var parsed = PricingRules.TryParsePercentage(percentage, out var value);
+        if (ModelState.IsValid && mode.HasValue && (mode == SellerPricingMode.Manual || parsed) &&
+            await _pricing.SaveSettings(User.GetUserId(), mode.Value, parsed ? value : null))
+            TempData[SuccessMessage] = "روش قیمت‌گذاری ذخیره شد.";
+        else
+            TempData[ErrorMessage] = "روش یا درصد نامعتبر است؛ فقط مالک فروشگاه می‌تواند روش را تغییر دهد.";
+        return productId.HasValue ? RedirectToAction(nameof(SegmentPricing), new { productId }) :
+            glassPage ? RedirectToAction(nameof(CreateGlassPricing)) : RedirectToAction(nameof(FilterProducts));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SavePricingOverride(ulong? productId, ulong itemId, string operation, string? special, int? manual)
+    {
+        var parsed = PricingRules.TryParsePercentage(special, out var value);
+        if (ModelState.IsValid && (operation != "special" || parsed) &&
+            await _pricing.SaveOverride(User.GetUserId(), productId, itemId, operation, parsed ? value : null, manual))
+            TempData[SuccessMessage] = "قیمت‌گذاری قطعه به‌روزرسانی شد.";
+        else
+            TempData[ErrorMessage] = "اطلاعات قیمت‌گذاری نامعتبر است.";
+        return productId.HasValue ? RedirectToAction(nameof(SegmentPricing), new { productId }) : RedirectToAction(nameof(CreateGlassPricing));
+    }
 
     #region Delete Product 
 

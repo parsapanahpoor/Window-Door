@@ -86,6 +86,7 @@ namespace Window.IOC.Container
             services.AddScoped<IBrandService, BrandService>();
             services.AddScoped<ISegmentService, SegmentService>();
             services.AddScoped<IProductService, ProductService>();
+            services.AddScoped<PercentagePricingService>();
             services.AddScoped<ISampleService, SampleService>();
             services.AddScoped<IInquiryService, InquryService>();
             services.AddScoped<ISmsNotificationQueue, SmsNotificationQueue>();

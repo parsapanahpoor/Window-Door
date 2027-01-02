@@ -21,6 +21,10 @@
     </li>
 }
 
+@if (ViewBag.PricingSettings is Window.Application.Services.Services.PricingSettings settings)
+{
+    <partial name="_PricingMode" model="settings" />
+}
     <div class="row">
 
         <div class="col-lg-12 col-sm-12">

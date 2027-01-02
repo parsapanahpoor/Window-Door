@@ -1056,6 +1056,10 @@ namespace Window.Infra.Data.Migrations
                     b.Property<int?>("FirstMonthTariff")
                         .HasColumnType("int");
 
+                    b.Property<decimal>("GlobalMarkupPercentage")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("decimal(7,2)");
+
                     b.Property<bool>("IsDelete")
                         .HasColumnType("bit");
 
@@ -1065,6 +1069,15 @@ namespace Window.Infra.Data.Migrations
 
                     b.Property<int>("MarketPersonalsInfoState")
                         .HasColumnType("int");
+
+                    b.Property<int>("PricingMode")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("PricingSelectedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("PricingUpdatedAtUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<Guid?>("ReviewCycleId")
                         .HasColumnType("uniqueidentifier");
@@ -1630,6 +1643,151 @@ namespace Window.Infra.Data.Migrations
                     b.HasIndex("Status", "NextAttemptAtUtc");
 
                     b.ToTable("SmsNotificationOutbox", "dbo");
+                });
+
+            modelBuilder.Entity("Window.Domain.Entities.Pricing.GlassPricingOverride", b =>
+                {
+                    b.Property<decimal>("UserId")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<decimal>("GlassId")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<int?>("ManualPrice")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("SpecialPercentage")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("decimal(7,2)");
+
+                    b.Property<bool>("UseManual")
+                        .HasColumnType("bit");
+
+                    b.HasKey("UserId", "GlassId");
+
+                    b.HasIndex("GlassId");
+
+                    b.ToTable("GlassPricingOverrides");
+                });
+
+            modelBuilder.Entity("Window.Domain.Entities.Pricing.PricingRevision", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("PricingRevisions");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Revision = 0L
+                        });
+                });
+
+            modelBuilder.Entity("Window.Domain.Entities.Pricing.ReferenceGlassRate", b =>
+                {
+                    b.Property<decimal>("GlassId")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<int>("Price")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("GlassId");
+
+                    b.ToTable("ReferenceGlassRates");
+                });
+
+            modelBuilder.Entity("Window.Domain.Entities.Pricing.ReferencePriceChange", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("ItemId")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<decimal?>("MainBrandId")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<int?>("PreviousPrice")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Price")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal?>("UpdatedByUserId")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MainBrandId", "UpdatedAtUtc");
+
+                    b.ToTable("ReferencePriceChanges");
+                });
+
+            modelBuilder.Entity("Window.Domain.Entities.Pricing.ReferenceSegmentRate", b =>
+                {
+                    b.Property<decimal>("MainBrandId")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<decimal>("SegmentId")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<int>("Price")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("MainBrandId", "SegmentId");
+
+                    b.HasIndex("SegmentId");
+
+                    b.ToTable("ReferenceSegmentRates");
+                });
+
+            modelBuilder.Entity("Window.Domain.Entities.Pricing.SegmentPricingOverride", b =>
+                {
+                    b.Property<decimal>("UserId")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<decimal>("MainBrandId")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<decimal>("SegmentId")
+                        .HasColumnType("decimal(20,0)");
+
+                    b.Property<int?>("ManualPrice")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("SpecialPercentage")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("decimal(7,2)");
+
+                    b.Property<bool>("UseManual")
+                        .HasColumnType("bit");
+
+                    b.HasKey("UserId", "MainBrandId", "SegmentId");
+
+                    b.HasIndex("MainBrandId");
+
+                    b.HasIndex("SegmentId");
+
+                    b.ToTable("SegmentPricingOverrides");
                 });
 
             modelBuilder.Entity("Window.Domain.Entities.Product.GlassPricing", b =>
@@ -3269,6 +3427,66 @@ namespace Window.Infra.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Window.Domain.Entities.Pricing.GlassPricingOverride", b =>
+                {
+                    b.HasOne("Window.Domain.Entities.Glass.Glass", null)
+                        .WithMany()
+                        .HasForeignKey("GlassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Window.Domain.Entities.Account.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Window.Domain.Entities.Pricing.ReferenceGlassRate", b =>
+                {
+                    b.HasOne("Window.Domain.Entities.Glass.Glass", null)
+                        .WithMany()
+                        .HasForeignKey("GlassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Window.Domain.Entities.Pricing.ReferenceSegmentRate", b =>
+                {
+                    b.HasOne("Window.Domain.Entities.Brand.MainBrand", null)
+                        .WithMany()
+                        .HasForeignKey("MainBrandId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Window.Domain.Entities.Segment.Segment", null)
+                        .WithMany()
+                        .HasForeignKey("SegmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Window.Domain.Entities.Pricing.SegmentPricingOverride", b =>
+                {
+                    b.HasOne("Window.Domain.Entities.Brand.MainBrand", null)
+                        .WithMany()
+                        .HasForeignKey("MainBrandId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Window.Domain.Entities.Segment.Segment", null)
+                        .WithMany()
+                        .HasForeignKey("SegmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Window.Domain.Entities.Account.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Window.Domain.Entities.Product.GlassPricing", b =>

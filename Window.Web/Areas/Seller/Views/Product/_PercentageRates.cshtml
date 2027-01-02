@@ -1,0 +1,40 @@
+@using Window.Application.Services.Services
+@using Window.Domain.Entities.Pricing
+@using System.Globalization
+@model PricingPage
+<div class="well" dir="rtl">
+    <h3>قیمت مؤثر قطعات و استثناهای قیمت‌گذاری</h3>
+    <p>اولویت: قیمت دستی قطعه، درصد اختصاصی قطعه، درصد کلی فروشگاه. استثناهای قطعات یک برند در همان فروشگاه مشترک هستند. نرخ‌های مرجع ثبت‌نشده در استعلام قابل محاسبه نیستند، مگر قیمت دستی معتبر وارد کنید.</p>
+    @foreach (var row in Model.Rows)
+    {
+        var source = row.Effective.Source switch {
+            EffectivePriceSource.ManualOverride => "دستی",
+            EffectivePriceSource.SpecialPercentage => "درصد اختصاصی",
+            EffectivePriceSource.GlobalPercentage => "درصد کلی",
+            _ => "قیمت نامشخص"
+        };
+        <div class="panel panel-default" style="padding:12px;margin-bottom:12px">
+            <strong>@row.Name</strong>
+            <p>مرجع: @(row.ReferencePrice?.ToString("N0") ?? "ثبت نشده") @row.Unit</p>
+            <p>قیمت مؤثر: <strong>@(row.Effective.Price?.ToString("N0") ?? "نامشخص") @row.Unit</strong> (@source)</p>
+            <p>درصد کلی: @Model.Settings.GlobalPercentage٪ | اختصاصی: @(row.SpecialPercentage?.ToString() ?? "ندارد")</p>
+            <form method="post" asp-area="Seller" asp-controller="Product" asp-action="SavePricingOverride" class="form-inline">
+                <input type="hidden" name="productId" value="@Model.ProductId" />
+                <input type="hidden" name="itemId" value="@row.ItemId" />
+                <label for="special-@row.ItemId">درصد اختصاصی</label>
+                <input class="form-control" id="special-@row.ItemId" name="special" type="number" step="0.01" min="0" max="1000" value="@row.SpecialPercentage?.ToString(CultureInfo.InvariantCulture)" />
+                <button class="btn btn-info" type="submit" name="operation" value="special">ثبت درصد اختصاصی</button>
+                @if (row.SpecialPercentage.HasValue) { <button class="btn btn-default" type="submit" name="operation" value="clear">حذف درصد اختصاصی</button> }
+            </form>
+            <form method="post" asp-area="Seller" asp-controller="Product" asp-action="SavePricingOverride" class="form-inline" style="margin-top:8px">
+                <input type="hidden" name="productId" value="@Model.ProductId" />
+                <input type="hidden" name="itemId" value="@row.ItemId" />
+                <label for="manual-@row.ItemId">قیمت دستی (@row.Unit)</label>
+                <input id="manual-@row.ItemId" class="form-control" name="manual" type="number" min="1" max="2147483647" step="1" value="@(row.ManualPrice ?? row.Effective.Price)" />
+                <button class="btn btn-success" type="submit" name="operation" value="manual">ثبت قیمت دستی</button>
+                @if (row.UseManual) { <button class="btn btn-warning" type="submit" name="operation" value="percentage">محاسبه درصدی</button> }
+            </form>
+        </div>
+    }
+    @if (Model.Rows.Count == 0) { <p>قطعه‌ای برای قیمت‌گذاری وجود ندارد.</p> }
+</div>
