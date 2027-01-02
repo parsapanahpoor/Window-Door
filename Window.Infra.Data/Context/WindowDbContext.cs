@@ -18,6 +18,7 @@ using Window.Domain.Entities.Log;
 using Window.Domain.Entities.Market;
 using Window.Domain.Entities.MarketInfo;
 using Window.Domain.Entities.Product;
+using Window.Domain.Entities.Pricing;
 using Window.Domain.Entities.QuestionAnswer;
 using Window.Domain.Entities.Sample;
 using Window.Domain.Entities.Score;
@@ -191,6 +192,12 @@ public class WindowDbContext : DbContext
     public DbSet<SegmentPricing> SegmentPricings { get; set; }
 
     public DbSet<GlassPricing> GlassPricings { get; set; }
+    public DbSet<ReferenceSegmentRate> ReferenceSegmentRates { get; set; }
+    public DbSet<ReferenceGlassRate> ReferenceGlassRates { get; set; }
+    public DbSet<SegmentPricingOverride> SegmentPricingOverrides { get; set; }
+    public DbSet<GlassPricingOverride> GlassPricingOverrides { get; set; }
+    public DbSet<PricingRevision> PricingRevisions { get; set; }
+    public DbSet<ReferencePriceChange> ReferencePriceChanges { get; set; }
 
     #endregion
 
@@ -318,6 +325,26 @@ public class WindowDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Market>().Property(m => m.GlobalMarkupPercentage).HasPrecision(7, 2);
+        modelBuilder.Entity<ReferenceSegmentRate>().HasKey(r => new { r.MainBrandId, r.SegmentId });
+        modelBuilder.Entity<ReferenceSegmentRate>().HasOne<MainBrand>().WithMany().HasForeignKey(r => r.MainBrandId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ReferenceSegmentRate>().HasOne<Segment>().WithMany().HasForeignKey(r => r.SegmentId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ReferenceGlassRate>().HasKey(r => r.GlassId);
+        modelBuilder.Entity<ReferenceGlassRate>().HasOne<Glass>().WithMany().HasForeignKey(r => r.GlassId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<SegmentPricingOverride>().HasKey(r => new { r.UserId, r.MainBrandId, r.SegmentId });
+        modelBuilder.Entity<SegmentPricingOverride>().HasOne<User>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<SegmentPricingOverride>().HasOne<MainBrand>().WithMany().HasForeignKey(r => r.MainBrandId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<SegmentPricingOverride>().HasOne<Segment>().WithMany().HasForeignKey(r => r.SegmentId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<SegmentPricingOverride>().Property(r => r.SpecialPercentage).HasPrecision(7, 2);
+        modelBuilder.Entity<GlassPricingOverride>().HasKey(r => new { r.UserId, r.GlassId });
+        modelBuilder.Entity<GlassPricingOverride>().HasOne<User>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<GlassPricingOverride>().HasOne<Glass>().WithMany().HasForeignKey(r => r.GlassId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<GlassPricingOverride>().Property(r => r.SpecialPercentage).HasPrecision(7, 2);
+
+        modelBuilder.Entity<PricingRevision>().Property(r => r.Id).ValueGeneratedNever();
+        modelBuilder.Entity<PricingRevision>().HasData(new PricingRevision { Id = 1, Revision = 0 });
+        modelBuilder.Entity<ReferencePriceChange>().HasIndex(r => new { r.MainBrandId, r.UpdatedAtUtc });
+
         var smsOutbox = modelBuilder.Entity<SmsNotificationOutbox>();
         smsOutbox.ToTable("SmsNotificationOutbox", "dbo");
         smsOutbox.HasIndex(row => new { row.RecipientMobile, row.EventKey }).IsUnique();

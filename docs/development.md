@@ -100,3 +100,7 @@ Set `SELLER_CHECK_BROWSER_CHANNEL=msedge` for an existing Edge installation. The
 ### Brand grouping and admin role regression checks
 
 Run `dotnet run --project tests/BrandRoleChecks -c Release` on Windows with local SQL Server `localhost\MSSQLSERVER2022`. The runner creates a uniquely named disposable database through EF migrations and deletes only that database in finally. It exercises real UserService/BrandService persistence with no SMS or hosted connection.
+
+### Percentage pricing checks
+Run `dotnet run --project tests/PercentagePricingChecks -c Release` for offline pricing rules, override state transitions, and migration SQL review. For Razor browser checks set `PERCENTAGE_CHECK_BROWSER=playwright` after installing Chromium with this project's generated playwright.ps1, or set it to an absolute Chrome executable path.
+Run `dotnet run --project tests/PercentagePricingChecks -c Release -- '(localdb)\MSSQLLocalDB'` and `dotnet run --project tests/InquiryOwnershipChecks -c Release -- '(localdb)\MSSQLLocalDB'` on Windows for actual pricing persistence, concurrent rate updates and full inquiry/tariff regression. Both runners use unique disposable local catalogs. Do not pass production connection details.

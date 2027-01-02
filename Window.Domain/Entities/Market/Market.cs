@@ -20,6 +20,11 @@ namespace Window.Domain.Entities.Market
 
         public int ActivationTariff { get; set; }
 
+        public Pricing.SellerPricingMode PricingMode { get; set; }
+        public decimal GlobalMarkupPercentage { get; set; }
+        public DateTime? PricingSelectedAtUtc { get; set; }
+        public DateTime? PricingUpdatedAtUtc { get; set; }
+
         public int? FirstMonthTariff { get; set; }
 
         [System.ComponentModel.DataAnnotations.MaxLength(64)]

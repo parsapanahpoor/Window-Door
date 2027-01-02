@@ -55,3 +55,13 @@ jobs:
           sqllocaldb start MSSQLLocalDB
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --project tests/SmsLoginChecks -c Release -- '(localdb)\MSSQLLocalDB' db-only
+
+      - name: Verify percentage pricing rules, Razor controls and isolated SQL Server
+        shell: pwsh
+        env:
+          PERCENTAGE_CHECK_BROWSER: playwright
+        run: dotnet run --project tests/PercentagePricingChecks -c Release -- '(localdb)\MSSQLLocalDB'
+
+      - name: Exercise inquiry pricing and tariff regression on disposable LocalDB
+        shell: pwsh
+        run: dotnet run --project tests/InquiryOwnershipChecks -c Release -- '(localdb)\MSSQLLocalDB'

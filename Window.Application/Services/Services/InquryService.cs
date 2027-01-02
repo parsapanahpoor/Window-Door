@@ -385,7 +385,10 @@ public class InquryService : IInquiryService
 
         #region Get User Segments Price 
 
-        var segments = await _context.SegmentPricings.Include(p => p.Product).Where(p => !p.IsDelete && p.Product.UserId == user.Id).ToListAsync();
+        var brands = await _context.Products.AsNoTracking().Where(p => !p.IsDelete && p.UserId == user.Id)
+            .Select(p => p.MainBrandId).Distinct().ToArrayAsync();
+        var effective = await new PercentagePricingService(_context).ReadEffectiveRates(new[] { user.Id }, brands);
+        var segments = effective.Segments.Select(r => r.Rate).ToList();
         if (segments == null) return null;
 
         #endregion
@@ -401,10 +404,13 @@ public class InquryService : IInquiryService
             foreach (var item in samples)
             {
                 var sampleSegments = await _context.SampleSelectedSegments.Include(p => p.Segment).Where(p => !p.IsDelete && p.SampleId == item.Id).Select(p => p.Segment).ToListAsync();
+                if (effective.PercentageSellerIds.Contains(user.Id) &&
+                    (segments.Count == 0 || sampleSegments.Any(p => !segments.Any(r => r.SegmentId == p.Id && r.Price > 0))))
+                    return null;
 
                 foreach (var seg in segments)
                 {
-                    if (sampleSegments.Any(p => p.Id == seg.Segment.Id))
+                    if (sampleSegments.Any(p => p.Id == seg.SegmentId))
                     {
                         model = model + (seg.Price * samplesize);
                     }
@@ -756,16 +762,9 @@ public class InquryService : IInquiryService
                 || (brand.Alominum && (inquiry.SellerType == SellerType.Aluminium || inquiry.SellerType == SellerType.UPVCAlminium))))
             .Select(brand => brand.Id).ToListAsync();
 
-        var rates = await _context.SegmentPricings.AsNoTracking()
-            .Where(rate => !rate.IsDelete && !rate.Product.IsDelete && sellerIds.Contains(rate.Product.UserId)
-                && brandIds.Contains(rate.Product.MainBrandId))
-            .Select(rate => new { rate.Product.UserId, rate.Product.MainBrandId, Rate = rate })
-            .ToListAsync();
-        var bySellerBrand = rates.ToLookup(row => (row.UserId, row.MainBrandId), row => row.Rate);
-        var glassRates = await _context.GlassPricings.AsNoTracking()
-            .Where(rate => !rate.IsDelete && rate.GlassId == inquiry.GlassId && !rate.Glass.IsDelete && sellerIds.Contains(rate.UserId))
-            .OrderByDescending(rate => rate.Id).ToListAsync();
-        var glassBySeller = glassRates.ToLookup(rate => rate.UserId);
+        var effective = await new PercentagePricingService(_context).ReadEffectiveRates(sellerIds.ToArray(), brandIds.ToArray(), inquiry.GlassId);
+        var bySellerBrand = effective.Segments.ToLookup(row => (row.UserId, row.BrandId), row => row.Rate);
+        var glassBySeller = effective.Glass.ToLookup(rate => rate.UserId);
         var requiredSegments = (await _context.SampleSelectedSegments.AsNoTracking()
             .Where(part => !part.IsDelete && sampleIds.Contains(part.SampleId))
             .Select(part => new { part.SampleId, part.SegmentId }).ToListAsync())

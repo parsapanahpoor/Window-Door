@@ -34,7 +34,7 @@ try
         );
         """);
     var previousMigration = "20261107120000_AddSmsLogin";
-    var upgradeScript = fixture.GetService<IMigrator>().GenerateScript(previousMigration);
+    var upgradeScript = fixture.GetService<IMigrator>().GenerateScript(previousMigration, "20261123040330_AddInquiryItemRequestKey");
     await fixture.Database.OpenConnectionAsync();
     foreach (var batch in System.Text.RegularExpressions.Regex.Split(upgradeScript, @"^GO\s*$",
         System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
