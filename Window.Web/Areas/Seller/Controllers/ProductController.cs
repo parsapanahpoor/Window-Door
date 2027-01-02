@@ -231,7 +231,9 @@ public class ProductController : SellerBaseController
             TempData[SuccessMessage] = "قیمت‌گذاری قطعه به‌روزرسانی شد.";
         else
             TempData[ErrorMessage] = "اطلاعات قیمت‌گذاری نامعتبر است.";
-        return productId.HasValue ? RedirectToAction(nameof(SegmentPricing), new { productId }) : RedirectToAction(nameof(CreateGlassPricing));
+        var fragment = $"pct-item-{itemId}";
+        return productId.HasValue ? RedirectToAction(nameof(SegmentPricing), null, new { productId }, fragment) :
+            RedirectToAction(nameof(CreateGlassPricing), null, null, fragment);
     }
 
     #region Delete Product 

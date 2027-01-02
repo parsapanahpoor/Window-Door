@@ -1,6 +1,6 @@
 # 0024 — Seller percentage pricing
 
-Status: Implementing — local implementation complete; isolated SQL Server execution pending
+Status: Implemented — base implementation verified on Windows CI; UI refinement verified locally; final-commit CI pending
 Owner / date: Parsa Panahpoor / 2027-01-02
 Baseline: develop 34efa2f556467e8e5c784eb4194c8edce7e835e8
 
@@ -38,18 +38,20 @@ Use a current pricing policy on Market (the shop owner identity is resolved from
 - [x] Implement seller pricing controls and preview
 - [x] Integrate resolver with inquiry and relevant legacy readers
 - [x] Run offline precedence/transitions, migration SQL and Razor fixture browser checks
-- [ ] Execute isolated SQL Server persistence, concurrency, authorization, migration and real inquiry/tariff regression
-- [ ] Review and deliver feature branch; separate production approval
+- [x] Execute isolated SQL Server persistence, concurrency, authorization, migration and real inquiry/tariff regression on base feature commit
+- [x] Polish responsive RTL UX, live previews and Persian number entry; verify real Razor fixtures on mobile and desktop
+- [x] Publish isolated feature branch for review
+- [ ] Verify CI at final UI-refinement commit; separate production approval
 
 ## Verification evidence
 | Criterion | Check/command | Result | Limitation |
 | --- | --- | --- | --- |
 | AC-1..AC-9 | .NET 8.0.428 Release build (Window.sln, test projects) | PASS | Existing package/compiler warnings; no production DB |
 | AC-2..AC-6, AC-9 | PercentagePricingChecks offline | PASS: 29 checks | Pure rules, transitions, Persian number parsing, generate forward/rollback SQL; no SQL execution |
-| AC-1, AC-3..AC-7 | PercentagePricingChecks with Chrome for Testing 159 | PASS: 18 checks | Real compiled Razor partials rendered by loopback fixture; modal, forms, route/anti-forgery controls, reference history. Does not test authenticated database-backed POSTs |
-| AC-7..AC-9 | InquiryOwnershipChecks and PercentagePricingChecks on unique disposable LocalDB | Test sources built; execution pending | Linux cloud computer has no local SQL Server; required before integration or release |
+| AC-1, AC-3..AC-7 | PercentagePricingChecks with Chrome for Testing 159 | PASS: 32 checks after UX refinement | Real compiled RTL Razor partials rendered by loopback fixture; compact modal, card choices, live preview, filters, Persian number normalization, responsive mobile fit, anti-forgery controls and admin history. Does not test authenticated database-backed POSTs |
+| AC-7..AC-9 | InquiryOwnershipChecks and PercentagePricingChecks on unique disposable LocalDB | PASS in GitHub Actions run 53309196338 on 19eeb861 | Confirmed actual LocalDB persistence, ownership rejection, concurrent pricing revision, percentage inquiry amounts, existing manual mode, historical result and tariff idempotency. No hosted database contacted. |
 
 Migration: `20270102140637_AddSellerPercentagePricing`. First selection date is nullable and existing rows default to mode Manual / 0%. No existing manual rates are rewritten. The approved feature uses only SQL and no scheduled jobs.
 
 ## Delivery
-Local feature branch only, intended for review on develop after isolated SQL acceptance. No source merges, hosting, production SQL or release. Windows CI is configured to exercise the new checks when the branch is reviewed.
+Local feature branch only, intended for review on develop after isolated SQL acceptance. No source merges, hosting, production SQL or release. Windows CI run 53309196338 completed successfully on the first implementation commit. The follow-up UI refinement must pass exact-commit CI before integration.
