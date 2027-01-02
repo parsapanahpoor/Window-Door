@@ -10,8 +10,14 @@
     var glassPricing = ViewBag.GlassPricing as List<Window.Domain.Entities.Product.GlassPricing>;
 }
 
+@section Styles {
+    <link rel="stylesheet" href="~/css/percentage-pricing.css" asp-append-version="true" />
+}
+
 @section Scripts
 {
+    <script src="~/js/percentage-pricing.js" asp-append-version="true" defer></script>
+
 <partial name="_JqueryValidation" />
 }
 
@@ -23,6 +29,17 @@
 }
 
 
+@if (ViewBag.PercentagePage is Window.Application.Services.Services.PricingPage pricingPage)
+{
+    ViewData["PricingGlassPage"] = true;
+    <partial name="_PricingMode" model="pricingPage.Settings" />
+    if (pricingPage.Settings.IsPercentage)
+    {
+        <partial name="_PercentageRates" model="pricingPage" />
+    }
+}
+@if (ViewBag.PercentagePage is not Window.Application.Services.Services.PricingPage pp || !pp.Settings.IsPercentage)
+{
 <div class="row">
     <div class="col-lg-12 col-sm-12">
         <div class="widget">
@@ -79,3 +96,5 @@
 
 </div>
 
+
+}

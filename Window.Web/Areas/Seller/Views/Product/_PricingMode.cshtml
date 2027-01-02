@@ -1,0 +1,95 @@
+@using Window.Application.Services.Services
+@using System.Globalization
+@model PricingSettings
+@{
+    var productId = ViewData["PricingProductId"];
+    var glassPage = ViewData["PricingGlassPage"] is true;
+    var pct = Model.GlobalPercentage.ToString(CultureInfo.InvariantCulture);
+}
+<section class="pct-ui" aria-label="روش قیمت‌گذاری">
+    <header class="pct-hero">
+        <div>
+            <span class="pct-eyebrow">مدیریت قیمت فروشگاه</span>
+            <h2>قیمت‌گذاری، به روش شما</h2>
+            <p>با روش درصدی، قیمت قطعات و شیشه‌ها با نرخ‌های مرجع به‌روز می‌شود؛ برای موارد خاص همچنان اختیار کامل دارید.</p>
+        </div>
+        <span class="pct-status">روش فعلی: @(Model.IsPercentage ? "درصدی" : "دستی") @(Model.IsPercentage ? $"| {Model.GlobalPercentage}٪" : "")</span>
+    </header>
+    <div class="pct-surface pct-stack">
+        @if (Model.CanChangeMode)
+        {
+            <form method="post" asp-area="Seller" asp-controller="Product" asp-action="SavePricingMode" class="pct-stack" data-pct-mode-form>
+                <input type="hidden" name="productId" value="@productId" />
+                <input type="hidden" name="glassPage" value="@(glassPage ? "true" : "false")" />
+                <div class="pct-grid">
+                    <button class="pct-tile" type="button" data-pct-choice="Manual" data-selected="@(!Model.IsPercentage ? "true" : "false")" aria-pressed="@(!Model.IsPercentage ? "true" : "false")" aria-label="انتخاب روش دستی">
+                        <span class="pct-tile-icon" aria-hidden="true">✎</span><strong>قیمت‌گذاری دستی</strong>
+                        <p>قیمت هر قطعه را خودتان تعیین و به‌روز می‌کنید.</p>
+                    </button>
+                    <button class="pct-tile" type="button" data-pct-choice="Percentage" data-selected="@(Model.IsPercentage ? "true" : "false")" aria-pressed="@(Model.IsPercentage ? "true" : "false")" aria-label="انتخاب روش درصدی">
+                        <span class="pct-tile-icon" aria-hidden="true">٪</span><strong>قیمت‌گذاری درصدی</strong>
+                        <p>یک درصد کلی وارد کنید؛ قیمت‌ها بر اساس نرخ مرجع محاسبه می‌شوند.</p>
+                    </button>
+                </div>
+                <div class="pct-form">
+                    <div class="pct-field" data-pct-choice-field>
+                        <label for="pricingModeSelect">روش قیمت‌گذاری</label>
+                        <select id="pricingModeSelect" name="mode">
+                            <option value="Manual" selected="@(!Model.IsPercentage)">دستی</option>
+                            <option value="Percentage" selected="@Model.IsPercentage">درصدی</option>
+                        </select>
+                    </div>
+                    <div class="pct-field" data-pct-percent-field>
+                        <label for="pricingGlobal">درصد افزایش کلی (٪)</label>
+                        <input id="pricingGlobal" type="text" data-pct-number="percent" pattern="[0-9]+([.][0-9]{1,2})?" name="percentage" value="@pct" inputmode="decimal" aria-describedby="pricingGlobalExample" />
+                        <small class="pct-preview" data-pct-example id="pricingGlobalExample" aria-live="polite"></small>
+                    </div>
+                    <button type="submit" class="pct-btn pct-btn-primary">ذخیره تنظیمات</button>
+                </div>
+            </form>
+            <div class="pct-note"><span aria-hidden="true">ⓘ</span><p>قیمت‌های دستی قبلی حذف نمی‌شوند. بعد از انتخاب روش درصدی، نرخ‌های دستی قدیمی دیگر مبنای استعلام نیستند؛ نرخ مرجع ناقص فقط با قیمت دستی معتبر همان قطعه جبران می‌شود.</p></div>
+            @if (Model.SelectedAtUtc == null)
+            {
+                <dialog id="pricingFirstChoice" data-pct-first aria-labelledby="pricingFirstHeading">
+                    <header class="pct-dialog-header">
+                        <span class="pct-eyebrow">یک انتخاب ساده</span>
+                        <h2 id="pricingFirstHeading">روش قیمت‌گذاری را انتخاب کنید</h2>
+                        <p>هر زمان بخواهید می‌توانید از بالای صفحه روش را تغییر دهید.</p>
+                    </header>
+                    <div class="pct-dialog-inner">
+                        <form method="post" asp-area="Seller" asp-controller="Product" asp-action="SavePricingMode" class="pct-stack" data-pct-mode-form>
+                            <input type="hidden" name="productId" value="@productId" />
+                            <input type="hidden" name="glassPage" value="@(glassPage ? "true" : "false")" />
+                            <div class="pct-grid">
+                                <button class="pct-tile" type="button" data-pct-choice="Manual" aria-pressed="false"><span class="pct-tile-icon" aria-hidden="true">✎</span><strong>دستی</strong><p>همان روش قبلی؛ ثبت قیمت هر قطعه به صورت جداگانه.</p></button>
+                                <button class="pct-tile" type="button" data-pct-choice="Percentage" aria-pressed="false"><span class="pct-tile-icon" aria-hidden="true">٪</span><strong>درصدی</strong><p>مدیریت قیمت استاندارد با ادمین؛ استثناهای هر قطعه در اختیار شما.</p></button>
+                            </div>
+                            <div class="pct-field" data-pct-choice-field>
+                                <label for="pricingFirstMode">انتخاب شما</label>
+                                <select id="pricingFirstMode" name="mode" required>
+                                    <option value="">انتخاب کنید</option>
+                                    <option value="Manual">دستی</option>
+                                    <option value="Percentage">درصدی</option>
+                                </select>
+                            </div>
+                            <div class="pct-field" data-pct-percent-field>
+                                <label for="pricingFirstPercent">درصد افزایش کلی (٪)</label>
+                                <input id="pricingFirstPercent" type="text" data-pct-number="percent" pattern="[0-9]+([.][0-9]{1,2})?" name="percentage" inputmode="decimal" aria-describedby="pricingFirstExample" />
+                                <small class="pct-preview" data-pct-example id="pricingFirstExample" aria-live="polite"></small>
+                            </div>
+                            <p class="pct-caption">تا انتخاب شما ثبت نشود، قیمت‌های فعلی دست‌نخورده می‌مانند. در روش درصدی، نرخ مرجع ناقص می‌تواند مانع نمایش فروشگاه در استعلام شود.</p>
+                            <div class="pct-actions">
+                                <button class="pct-btn pct-btn-primary" type="submit">ثبت و ادامه</button>
+                                <button class="pct-btn pct-btn-link" type="button" data-pct-close>بعداً</button>
+                            </div>
+                        </form>
+                    </div>
+                </dialog>
+            }
+        }
+        else
+        {
+            <p class="pct-caption">تغییر روش و درصد کلی توسط مالک فروشگاه انجام می‌شود.</p>
+        }
+    </div>
+</section>

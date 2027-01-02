@@ -1,0 +1,84 @@
+@using Window.Application.Services.Services
+@model ReferencePage
+@{
+    ViewData["Title"] = "قیمت مرجع قطعات و شیشه";
+    var priced = Model.Rows.Count(r => r.Price.HasValue);
+}
+@section Styles {
+    <link rel="stylesheet" href="~/css/percentage-pricing.css" asp-append-version="true" />
+}
+@section Scripts {
+    <script src="~/js/percentage-pricing.js" asp-append-version="true" defer></script>
+}
+<section class="pct-ui">
+    <header class="pct-hero">
+        <div><span class="pct-eyebrow">مدیریت قیمت استاندارد</span><h2>قیمت‌های مرجع</h2>
+            <p>قیمت هر برند، قطعه یا نوع شیشه را یکجا مدیریت کنید. پس از ثبت، نرخ تازه در محاسبه بعدی فروشندگان درصدی اعمال می‌شود.</p></div>
+        <span class="pct-status">به‌روزرسانی مستقیم • بدون محاسبه دسته‌ای فروشندگان</span>
+    </header>
+    <div class="pct-surface pct-stack">
+        <form method="get" asp-area="Admin" asp-controller="Segment" asp-action="ReferencePrices" class="pct-form pct-admin-select">
+            <div class="pct-field">
+                <label for="brandId">انتخاب دسته قیمت</label>
+                <select id="brandId" name="brandId">
+                    <option value="" selected="@(!Model.BrandId.HasValue)">شیشه‌ها</option>
+                    @foreach (var brand in Model.Brands) { <option value="@brand.Id" selected="@(Model.BrandId == brand.Id)">@brand.Name</option> }
+                </select>
+            </div>
+            <button type="submit" class="pct-btn pct-btn-primary">نمایش قیمت‌ها</button>
+        </form>
+        <div class="pct-summary" aria-label="پوشش نرخ مرجع">
+            <div class="pct-summary-item"><strong>@Model.Rows.Count</strong><span>تعداد قطعات</span></div>
+            <div class="pct-summary-item" data-tone="good"><strong>@priced</strong><span>قیمت ثبت‌شده</span></div>
+            <div class="pct-summary-item" data-tone="warn"><strong>@(Model.Rows.Count-priced)</strong><span>بدون نرخ مرجع</span></div>
+        </div>
+        <div class="pct-toolbar">
+            <div class="pct-search pct-field"><label for="pctReferenceSearch">جست‌وجوی قطعه</label>
+                <input id="pctReferenceSearch" type="search" data-pct-admin-search placeholder="نام قطعه یا شیشه..." /></div>
+            <label style="display:inline-flex;align-items:center;gap:7px"><input type="checkbox" data-pct-only-missing style="width:18px;min-height:18px" /> فقط نرخ‌های ثبت‌نشده</label>
+        </div>
+        <form method="post" asp-area="Admin" asp-controller="Segment" asp-action="SaveReferencePrices" class="pct-stack">
+            <input type="hidden" name="brandId" value="@Model.BrandId" />
+            <div class="pct-table-wrap">
+                <table class="pct-reference-table">
+                    <thead><tr><th>نام قطعه یا شیشه</th><th>قیمت مرجع</th><th>وضعیت</th></tr></thead>
+                    <tbody>
+                        @foreach (var row in Model.Rows)
+                        {
+                            <tr data-pct-reference-row data-pct-name="@row.Name" data-missing="@(row.Price.HasValue ? "false" : "true")">
+                                <td><strong>@row.Name</strong><br/><small class="pct-caption">@row.Unit</small></td>
+                                <td>
+                                    <input type="text" data-pct-number="positive" pattern="[0-9]+" inputmode="numeric" aria-label="@row.Name" name="prices[@row.ItemId]" value="@row.Price" placeholder="قیمت به ریال" />
+                                    <input type="hidden" name="originals[@row.ItemId]" value="@row.Price" />
+                                </td>
+                                <td><span class="pct-status" data-tone="@(row.Price.HasValue ? "good" : "warn")">@(row.Price.HasValue ? "ثبت‌شده" : "نیازمند قیمت")</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if(Model.Rows.Count == 0) { <p class="pct-caption">قطعه‌ای برای این دسته تعریف نشده است.</p> }
+            <div class="pct-admin-footer">
+                <div class="pct-note"><span aria-hidden="true">ⓘ</span><p>مبلغ به ریال و با واحد مشخص‌شده وارد شود. فیلد خالی یا بدون تغییر دست‌نخورده باقی می‌ماند.</p></div>
+                <button type="submit" class="pct-btn pct-btn-primary">ذخیره گروهی قیمت‌ها</button>
+            </div>
+        </form>
+    </div>
+    @if (Model.History.Count > 0)
+    {
+        <div class="pct-surface pct-stack" style="margin-top:16px">
+            <h3>۲۰ تغییر آخر قیمت مرجع</h3>
+            <div class="pct-table-wrap" style="overflow-x:auto">
+                <table>
+                    <thead><tr><th>قطعه</th><th>قبلی (ریال)</th><th>جدید (ریال)</th><th>زمان UTC</th></tr></thead>
+                    <tbody>
+                    @foreach (var entry in Model.History)
+                    {
+                        <tr><td>@(Model.Rows.FirstOrDefault(r => r.ItemId == entry.ItemId)?.Name ?? entry.ItemId.ToString())</td><td>@entry.PreviousPrice?.ToString("N0")</td><td>@entry.Price.ToString("N0")</td><td>@entry.UpdatedAtUtc.ToString("yyyy-MM-dd HH:mm")</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</section>

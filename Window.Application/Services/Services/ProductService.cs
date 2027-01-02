@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Mvc.Rendering;
+﻿using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
@@ -582,6 +582,7 @@ namespace Window.Application.Services.Services
         {
             if (Price <= 0) return false;
             await using var transaction = await _context.Database.BeginTransactionAsync();
+            await new PercentagePricingService(_context).IncrementRevision();
             var owner = await LockRateOwner(userId);
             if (!owner.HasValue
                 || !await _context.Products.AnyAsync(product => product.Id == ProductId && product.UserId == owner && !product.IsDelete)
@@ -604,6 +605,7 @@ namespace Window.Application.Services.Services
         {
             if (Price <= 0) return false;
             await using var transaction = await _context.Database.BeginTransactionAsync();
+            await new PercentagePricingService(_context).IncrementRevision();
             var owner = await LockRateOwner(userId);
             if (!owner.HasValue || !await _context.Glasses.AnyAsync(glass => glass.Id == GlassId && !glass.IsDelete))
                 return false;
@@ -627,7 +629,7 @@ namespace Window.Application.Services.Services
                 .OrderBy(member => member.Id).Select(member => (ulong?)member.MarketId).FirstOrDefaultAsync();
             if (!marketId.HasValue) return null;
 
-            var market = _context.Market.Where(item => item.Id == marketId && !item.IsDelete);
+            var market = _context.Market.Where(item => item.Id == marketId && !item.IsDelete && item.PricingMode == Window.Domain.Entities.Pricing.SellerPricingMode.Manual);
             if (await market.ExecuteUpdateAsync(setters => setters.SetProperty(item => item.IsDelete, false)) != 1)
                 return null;
 
@@ -735,7 +737,10 @@ namespace Window.Application.Services.Services
 
             #region Get User Segments Price 
 
-            var segments = await _context.SegmentPricings.Include(p => p.Product).Where(p => !p.IsDelete && p.Product.UserId == user.Id).ToListAsync();
+            var brands = await _context.Products.AsNoTracking().Where(p => !p.IsDelete && p.UserId == user.Id)
+                .Select(p => p.MainBrandId).Distinct().ToArrayAsync();
+            var effective = await new PercentagePricingService(_context).ReadEffectiveRates(new[] { user.Id }, brands);
+            var segments = effective.Segments.Select(r => r.Rate).ToList();
             if (segments == null) return null;
 
             #endregion
@@ -751,10 +756,13 @@ namespace Window.Application.Services.Services
                 foreach (var item in samples)
                 {
                     var sampleSegments = await _context.SampleSelectedSegments.Include(p => p.Segment).Where(p => !p.IsDelete && p.SampleId == item.Id).Select(p => p.Segment).ToListAsync();
+                if (effective.PercentageSellerIds.Contains(user.Id) &&
+                    (segments.Count == 0 || sampleSegments.Any(p => !segments.Any(r => r.SegmentId == p.Id && r.Price > 0))))
+                    return null;
 
                     foreach (var seg in segments)
                     {
-                        if (sampleSegments.Any(p => p.Id == seg.Segment.Id))
+                        if (sampleSegments.Any(p => p.Id == seg.SegmentId))
                         {
                             model = model + (seg.Price * samplesize);
                         }
@@ -777,7 +785,16 @@ namespace Window.Application.Services.Services
 
             #region Get User Segments Price 
 
-            var userSegments = await _context.SegmentPricings.Include(p => p.Product).Where(p => !p.IsDelete && p.Product.UserId == userId && p.Product.MainBrandId == brandId).ToListAsync();
+            var effective = await new PercentagePricingService(_context).ReadEffectiveRates(new[] { userId }, new[] { brandId });
+            var userSegments = effective.Segments.Select(r => r.Rate).ToList();
+            var isPercentage = effective.PercentageSellerIds.Contains(userId);
+            if (isPercentage)
+            {
+                var required = await _context.SampleSelectedSegments.AsNoTracking().Where(p => !p.IsDelete && p.SampleId == sampleId)
+                    .Select(p => p.SegmentId).ToListAsync();
+                var priced = userSegments.Where(p => p.Price > 0).Select(p => p.SegmentId).ToHashSet();
+                if (userSegments.Count == 0 || required.Any(id => !priced.Contains(id))) return null;
+            }
             if (userSegments == null) return null;
 
             #endregion
@@ -2116,6 +2133,18 @@ namespace Window.Application.Services.Services
 
         public async Task<List<InquiryViewModel>?> ListOfInquiry(List<SampleSizeViewModel> sampleSize, SellersFieldFitreViewModel sellerInfo)
         {
+            var pricing = new PercentagePricingService(_context);
+            for (var attempt = 0; attempt < 4; attempt++)
+            {
+                var revision = await pricing.ReadRevision();
+                var result = await ReadLegacyInquiry(sampleSize, sellerInfo);
+                if (revision == await pricing.ReadRevision()) return result;
+            }
+            return null;
+        }
+
+        private async Task<List<InquiryViewModel>?> ReadLegacyInquiry(List<SampleSizeViewModel> sampleSize, SellersFieldFitreViewModel sellerInfo)
+        {
             #region Initial Model 
 
             List<InquiryViewModel> model = new List<InquiryViewModel>();
@@ -2155,7 +2184,9 @@ namespace Window.Application.Services.Services
                     model2.Price = model2.Price + await InitialTotalSamplePrice(brand.Id, sample.SampleId, sample.Width, sample.Height, seller.Id);
                 }
 
-                model.Add(model2);
+                var percentageSeller = await _context.Market.AsNoTracking().Where(m => !m.IsDelete && m.UserId == seller.Id)
+                    .OrderByDescending(m => m.Id).Select(m => m.PricingMode).FirstOrDefaultAsync() == Window.Domain.Entities.Pricing.SellerPricingMode.Percentage;
+                if (!percentageSeller || model2.Price is > 0) model.Add(model2);
             }
 
             #endregion

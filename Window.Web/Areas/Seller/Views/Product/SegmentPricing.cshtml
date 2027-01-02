@@ -10,8 +10,14 @@
     var segmentPricing = ViewBag.SegmentPRicing as List<Window.Domain.Entities.Product.SegmentPricing>;
 }
 
+@section Styles {
+    <link rel="stylesheet" href="~/css/percentage-pricing.css" asp-append-version="true" />
+}
+
 @section Scripts
     {
+    <script src="~/js/percentage-pricing.js" asp-append-version="true" defer></script>
+
     <partial name="_JqueryValidation" />
 }
 
@@ -21,6 +27,17 @@
         <a href="javascript:void(0)"> @ViewData["Title"] </a>
     </li>
 }
+@if (ViewBag.PercentagePage is Window.Application.Services.Services.PricingPage pricingPage)
+{
+    ViewData["PricingProductId"] = Model.ProductId;
+    <partial name="_PricingMode" model="pricingPage.Settings" />
+    if (pricingPage.Settings.IsPercentage)
+    {
+        <partial name="_PercentageRates" model="pricingPage" />
+    }
+}
+@if (ViewBag.PercentagePage is not Window.Application.Services.Services.PricingPage pp || !pp.Settings.IsPercentage)
+{
     <div class="profile-container">
 
         <div class="profile-body">
@@ -260,3 +277,5 @@
         </div>
     </div>
 </div>
+
+}

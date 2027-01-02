@@ -10,6 +10,7 @@ using Window.Domain.Entities.Log;
 using Window.Domain.Entities.Market;
 using Window.Domain.Entities.MarketInfo;
 using Window.Domain.Entities.Product;
+using Window.Domain.Entities.Pricing;
 using Window.Domain.Entities.Sample;
 using Window.Domain.Entities.Segment;
 using Window.Domain.Entities.SiteSetting;
@@ -175,6 +176,47 @@ internal static class InquiryWorkflowChecks
             && date == new DateTime(2026, 11, 22), "Persian digits and Jalali date must parse.");
         Check(!FilterLogForInquiryViewModel.TryReadDate("1405/12/30", out _), "Invalid Jalali dates must be rejected.");
         Console.WriteLine("PASS: basket reference price, incomplete coverage, edit/delete repricing, tariff once, six-row concurrent basket and Jalali date parsing.");
+
+        // Percentage-mode end-to-end entry point, separate token and existing isolated synthetic data.
+        await seed.Products.Where(row => row.Id == product.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.IsDelete, false));
+        const string pctToken = "web_fixture_pct_pricing";
+        var pctInquiry = new LogInquiryForUser
+        {
+            UserMAcAddress = pctToken, SellerType = SellerType.Aluminium, CountryId = country.Id,
+            StateId = state.Id, CityId = city.Id, BrandId = brand.Id, GlassId = glass.Id
+        };
+        seed.LogInquiryForUsers.Add(pctInquiry);
+        await seed.SaveChangesAsync();
+        await using (var ctx = new WindowDbContext(options))
+        {
+            var pct = new PercentagePricingService(ctx);
+            Check(await pct.SaveReferences(brand.Id, new Dictionary<ulong, int?> { [52] = 100, [47] = 50 }), "Admin sets fixture references");
+            Check(await pct.SaveReferences(null, new Dictionary<ulong, int?> { [glass.Id] = 200 }), "Admin sets glass reference");
+            var inquiryService = new InquryService(ctx, null!);
+            Check(await pct.SaveSettings(seller.Id, SellerPricingMode.Percentage, 20), "Store selects automatic pricing");
+            Check(await inquiryService.InitialResultOfUserInquiry(10, 100, 100, 1, null, pctToken, pctToken), "Percentage quote submitted");
+            await CheckPrice(ctx, pctInquiry.Id, 960);
+            Check(await pct.SaveOverride(seller.Id, product.Id, 52, "special", 30, null), "Special percent saved");
+            await inquiryService.CompleteInquiry(pctToken);
+            await CheckPrice(ctx, pctInquiry.Id, 1000);
+            Check(await pct.SaveOverride(seller.Id, product.Id, 52, "manual", null, 175), "Manual override saved");
+            await inquiryService.CompleteInquiry(pctToken);
+            await CheckPrice(ctx, pctInquiry.Id, 1180);
+            Check(await pct.SaveReferences(brand.Id, new Dictionary<ulong, int?> { [52] = 200 }), "Admin reference changes");
+            await CheckPrice(ctx, pctInquiry.Id, 1180); // persisted quote does not change until explicitly recomputed
+            Check(await pct.SaveOverride(seller.Id, product.Id, 52, "percentage", null, null), "Resume special percent");
+            await inquiryService.CompleteInquiry(pctToken);
+            await CheckPrice(ctx, pctInquiry.Id, 1520);
+            Check(await pct.SaveOverride(seller.Id, product.Id, 52, "clear", null, null), "Clear special percent");
+            await inquiryService.CompleteInquiry(pctToken);
+            await CheckPrice(ctx, pctInquiry.Id, 1440);
+            Check(await pct.SaveSettings(seller.Id, SellerPricingMode.Manual, null), "Return to manual mode");
+            await inquiryService.CompleteInquiry(pctToken);
+            await CheckPrice(ctx, pctInquiry.Id, 800);
+            Check(await ctx.InquirySellerExposures.CountAsync(row => row.InquiryId == pctInquiry.Id) == 1, "Repricing does not charge exposure twice");
+        }
+        Console.WriteLine("PASS: effective inquiry price, percentage/override transitions, latest reference, historical result and tariff idempotency.");
 
         await CheckUnlimitedProducts(seed, country, state, city, glass);
 

@@ -1,0 +1,88 @@
+@using Window.Application.Services.Services
+@using Window.Domain.Entities.Pricing
+@using System.Globalization
+@model PricingPage
+@{
+    var ready = Model.Rows.Count(r => r.Effective.Price.HasValue);
+    var exceptions = Model.Rows.Count(r => r.SpecialPercentage.HasValue || r.UseManual);
+}
+<section class="pct-ui pct-surface pct-stack" aria-labelledby="pctRateHeading">
+    <div class="pct-stack" style="gap:6px">
+        <span class="pct-eyebrow" style="color:#835112">قیمت‌های محاسبه‌شده</span>
+        <h3 id="pctRateHeading">قیمت مؤثر قطعات و استثناهای قیمت‌گذاری</h3>
+        <p class="pct-caption">اولویت محاسبه: قیمت دستی ← درصد اختصاصی ← درصد کلی. قطعات یک برند در فروشگاه، قاعده درصدی مشترک دارند.</p>
+    </div>
+    <div class="pct-summary" aria-label="وضعیت نرخ‌ها">
+        <div class="pct-summary-item" data-tone="good"><strong>@ready</strong><span>قیمت آماده</span></div>
+        <div class="pct-summary-item" data-tone="warn"><strong>@(Model.Rows.Count-ready)</strong><span>نیازمند قیمت</span></div>
+        <div class="pct-summary-item"><strong>@exceptions</strong><span>دارای استثنا</span></div>
+    </div>
+    @if (ready != Model.Rows.Count)
+    {
+        <div class="pct-note"><span aria-hidden="true">!</span><p>قطعات بدون قیمت معتبر ممکن است مانع نمایش پیشنهاد فروشگاه برای برخی استعلام‌ها شوند. می‌توانید برای قطعه‌ای که نرخ مرجع ندارد قیمت دستی ثبت کنید.</p></div>
+    }
+    <div class="pct-toolbar">
+        <div class="pct-field pct-search">
+            <label for="pctPartSearch">جست‌وجوی قطعه یا شیشه</label>
+            <input id="pctPartSearch" type="search" data-pct-search placeholder="مثلاً فریم، زهوار، شیشه..." />
+        </div>
+        <div class="pct-actions" role="group" aria-label="فیلتر نمایش">
+            <button type="button" class="pct-btn pct-btn-link" data-pct-filter="all" aria-pressed="true">همه</button>
+            <button type="button" class="pct-btn pct-btn-link" data-pct-filter="missing" aria-pressed="false">قیمت ناقص</button>
+            <button type="button" class="pct-btn pct-btn-link" data-pct-filter="override" aria-pressed="false">استثناها</button>
+        </div>
+    </div>
+    <div class="pct-rate-list" data-pct-rate-filter>
+    @foreach (var row in Model.Rows)
+    {
+        var source = row.Effective.Source switch {
+            EffectivePriceSource.ManualOverride => "دستی",
+            EffectivePriceSource.SpecialPercentage => "درصد اختصاصی",
+            EffectivePriceSource.GlobalPercentage => "درصد کلی",
+            _ => "قیمت نامشخص"
+        };
+        var tone = row.Effective.Source switch { EffectivePriceSource.ManualOverride => "manual", EffectivePriceSource.Missing => "warn", _ => "good" };
+        <article class="pct-rate" id="pct-item-@row.ItemId" data-pct-rate data-pct-name="@row.Name" data-missing="@(row.Effective.Price.HasValue ? "false" : "true")" data-override="@(row.SpecialPercentage.HasValue || row.UseManual ? "true" : "false")">
+            <div class="pct-rate-head">
+                <h4>@row.Name</h4>
+                <span class="pct-status" data-tone="@tone">@source</span>
+            </div>
+            <div class="pct-amounts">
+                <div class="pct-amount"><small>قیمت مرجع</small><strong>@(row.ReferencePrice?.ToString("N0") ?? "ثبت نشده")</strong><small>@row.Unit</small></div>
+                <div class="pct-amount" data-effective><small>قیمت مؤثر</small><strong>@(row.Effective.Price?.ToString("N0") ?? "نامشخص")</strong><small>@row.Unit</small></div>
+            </div>
+            <p class="pct-caption">درصد کلی: @Model.Settings.GlobalPercentage٪ | اختصاصی: @(row.SpecialPercentage?.ToString() ?? "ندارد")</p>
+            @if (row.UseManual || row.SpecialPercentage.HasValue)
+            {
+                <form method="post" asp-area="Seller" asp-controller="Product" asp-action="SavePricingOverride" class="pct-actions">
+                    <input type="hidden" name="productId" value="@Model.ProductId" />
+                    <input type="hidden" name="itemId" value="@row.ItemId" />
+                    @if (row.UseManual) { <button class="pct-btn pct-btn-secondary" type="submit" name="operation" value="percentage">محاسبه درصدی</button> }
+                    @if (row.SpecialPercentage.HasValue) { <button class="pct-btn pct-btn-link" type="submit" name="operation" value="clear">حذف درصد اختصاصی</button> }
+                </form>
+            }
+            <details>
+                <summary>ویرایش قیمت اختصاصی</summary>
+                <form method="post" asp-area="Seller" asp-controller="Product" asp-action="SavePricingOverride" class="pct-override-form" data-pct-special-form data-reference="@row.ReferencePrice" data-manual="@(row.UseManual ? "true" : "false")">
+                    <input type="hidden" name="productId" value="@Model.ProductId" />
+                    <input type="hidden" name="itemId" value="@row.ItemId" />
+                    <div class="pct-field"><label for="special-@row.ItemId">درصد اختصاصی (٪)</label>
+                        <input id="special-@row.ItemId" name="special" type="text" data-pct-number="percent" pattern="[0-9]+([.][0-9]{1,2})?" required inputmode="decimal" value="@row.SpecialPercentage?.ToString(CultureInfo.InvariantCulture)" />
+                        <small class="pct-preview" data-pct-special-preview aria-live="polite"></small></div>
+                    <button class="pct-btn pct-btn-secondary" type="submit" name="operation" value="special">ثبت درصد</button>
+                </form>
+                <form method="post" asp-area="Seller" asp-controller="Product" asp-action="SavePricingOverride" class="pct-override-form">
+                    <input type="hidden" name="productId" value="@Model.ProductId" />
+                    <input type="hidden" name="itemId" value="@row.ItemId" />
+                    <div class="pct-field"><label for="manual-@row.ItemId">قیمت دستی (@row.Unit)</label>
+                        <input id="manual-@row.ItemId" name="manual" type="text" data-pct-number="positive" pattern="[0-9]+" required inputmode="numeric" value="@(row.ManualPrice ?? row.Effective.Price)" /></div>
+                    <button class="pct-btn pct-btn-primary" type="submit" name="operation" value="manual">ثبت دستی</button>
+                </form>
+                <p class="pct-caption">قیمت دستی تا انتخاب دوباره «محاسبه درصدی» ثابت می‌ماند.</p>
+            </details>
+        </article>
+    }
+    </div>
+    <p class="pct-note" data-pct-empty hidden>مورد مطابق با جست‌وجو یا فیلتر پیدا نشد.</p>
+    @if (Model.Rows.Count == 0) { <p class="pct-caption">قطعه‌ای برای قیمت‌گذاری وجود ندارد.</p> }
+</section>
